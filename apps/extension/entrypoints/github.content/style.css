@@ -3323,6 +3323,30 @@ html[data-geld-autoloading] :is(form.ajax-pagination-form, button[data-testid='l
   display: block;
 }
 
+/* Full weight in light. The lighter cut shows when GitHub's theme is dark, or auto while the system is dark.
+   `data-color-mode` is the switch: dark dimmed and the other dark themes set it to dark too. */
+.geld-review__brand svg[data-geld-emblem='dark'] {
+  display: none;
+}
+
+html[data-color-mode='dark'] .geld-review__brand svg[data-geld-emblem='light'] {
+  display: none;
+}
+
+html[data-color-mode='dark'] .geld-review__brand svg[data-geld-emblem='dark'] {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-color-mode='auto'] .geld-review__brand svg[data-geld-emblem='light'] {
+    display: none;
+  }
+
+  html[data-color-mode='auto'] .geld-review__brand svg[data-geld-emblem='dark'] {
+    display: block;
+  }
+}
+
 .geld-review__label.geld-review__brand-name {
   color: inherit;
   font-weight: 600;

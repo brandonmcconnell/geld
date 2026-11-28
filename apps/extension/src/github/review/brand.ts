@@ -75,6 +75,130 @@ export function emblemFit(ratio: number, arts: readonly EmblemArt[] = DIGEST_EMB
   return { art: best, width: best.width / dpr, height: best.height / dpr, left: place(best.width), top: place(best.height) };
 }
 
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface OffsetLine {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** How far `geld-logomark-white.svg` sits inside the black logomark, in that file's grid units. A band is 4 units. */
+const DARK_INSET_UNITS = 0.2;
+const BAND_UNITS = 4;
+
+function emblemPoints(d: string): Point[] {
+  const tokens = d.match(/[MHVLZ]|-?\d*\.?\d+/g) ?? [];
+  const points: Point[] = [];
+  let x = 0;
+  let y = 0;
+  let index = 0;
+  const take = (): number => {
+    const token = tokens[index];
+    index += 1;
+    const value = token === undefined ? Number.NaN : Number(token);
+    if (!Number.isFinite(value)) throw new Error('emblem path has a command these drawings do not use');
+    return value;
+  };
+  while (index < tokens.length) {
+    const command = tokens[index];
+    index += 1;
+    if (command === 'M' || command === 'L') {
+      x = take();
+      y = take();
+      points.push({ x, y });
+    } else if (command === 'H') {
+      x = take();
+      points.push({ x, y });
+    } else if (command === 'V') {
+      y = take();
+      points.push({ x, y });
+    } else if (command === 'Z') {
+      break;
+    } else {
+      throw new Error('emblem path has a command these drawings do not use');
+    }
+  }
+  return points;
+}
+
+function polygonArea(points: readonly Point[]): number {
+  let sum = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const start = points[index];
+    const end = points[(index + 1) % points.length];
+    if (start === undefined || end === undefined) continue;
+    sum += start.x * end.y - end.x * start.y;
+  }
+  return sum / 2;
+}
+
+function cross(ax: number, ay: number, bx: number, by: number): number {
+  return ax * by - ay * bx;
+}
+
+function insetPoints(points: readonly Point[], distance: number): Point[] {
+  const ccw = polygonArea(points) > 0;
+  const lines: OffsetLine[] = [];
+  for (let index = 0; index < points.length; index += 1) {
+    const start = points[index];
+    const end = points[(index + 1) % points.length];
+    if (start === undefined || end === undefined) continue;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) throw new Error('emblem path has an empty edge');
+    const nx = (ccw ? -dy : dy) / length;
+    const ny = (ccw ? dx : -dx) / length;
+    lines.push({ x: start.x + nx * distance, y: start.y + ny * distance, dx: dx / length, dy: dy / length });
+  }
+  const inset: Point[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const previous = lines[(index + lines.length - 1) % lines.length];
+    const current = lines[index];
+    if (previous === undefined || current === undefined) continue;
+    const denom = cross(previous.dx, previous.dy, current.dx, current.dy);
+    if (denom === 0) throw new Error('emblem path has a flat corner');
+    const along = cross(current.x - previous.x, current.y - previous.y, current.dx, current.dy) / denom;
+    inset.push({ x: previous.x + along * previous.dx, y: previous.y + along * previous.dy });
+  }
+  return inset;
+}
+
+function coordinate(value: number): string {
+  const rounded = Math.round(value * 1000) / 1000;
+  return rounded.toFixed(3).replace(/\.?0+$/, '');
+}
+
+function pathOfPoints(points: readonly Point[]): string {
+  let path = '';
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
+    if (point === undefined) continue;
+    path += `${index === 0 ? 'M' : 'L'}${coordinate(point.x)} ${coordinate(point.y)}`;
+  }
+  return `${path}Z`;
+}
+
+/**
+ * The drawing's dark cut. These spirals start on the outer top-right and end on the inner one, so that span is the
+ * band, and every edge moves in by 0.2 of a quarter of it: the white logomark's inset, scaled to this drawing.
+ */
+export function darkEmblemPath(d: string): string {
+  const points = emblemPoints(d);
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined || first.x !== last.x || last.y <= first.y) {
+    throw new Error('emblem path does not close across its top band');
+  }
+  const distance = (DARK_INSET_UNITS * (last.y - first.y)) / BAND_UNITS;
+  return pathOfPoints(insetPoints(points, distance));
+}
+
 function drawn(source: string): SVGElement {
   const svg = svgFromString(source.replace(/fill="#000000"/, 'fill="currentColor"'));
   for (const name of ['role', 'aria-label']) svg.removeAttribute(name);
@@ -83,20 +207,33 @@ function drawn(source: string): SVGElement {
   return svg;
 }
 
-function fittedEmblem(): SVGElement {
-  const fit = emblemFit(window.devicePixelRatio);
-  const svg = drawn(fit.art.svg);
+function placeEmblem(svg: SVGElement, fit: EmblemFit): void {
   svg.style.setProperty('width', `${fit.width}px`);
   svg.style.setProperty('height', `${fit.height}px`);
   svg.style.setProperty('left', `${fit.left}px`);
   svg.style.setProperty('top', `${fit.top}px`);
-  return svg;
+}
+
+function fittedEmblems(): SVGElement[] {
+  const fit = emblemFit(window.devicePixelRatio);
+  const light = drawn(fit.art.svg);
+  placeEmblem(light, fit);
+  light.setAttribute('data-geld-emblem', 'light');
+  const dark = drawn(fit.art.svg);
+  const path = dark.querySelector('path');
+  if (!(path instanceof SVGPathElement)) throw new Error('digest emblem has no path');
+  const d = path.getAttribute('d');
+  if (d === null) throw new Error('digest emblem has no path');
+  path.setAttribute('d', darkEmblemPath(d));
+  placeEmblem(dark, fit);
+  dark.setAttribute('data-geld-emblem', 'dark');
+  return [light, dark];
 }
 
 /**
- * The Geld emblem in the text colour around it, so GitHub's light and dark themes recolour it. `fitted` draws the
- * digest's own pixel art for the screen's ratio (`emblemFit`); otherwise it is the 14-unit grid mark, which lands on
- * whole pixels at 14px where the 24 × 25 one cannot.
+ * The Geld emblem in the text colour around it. `fitted` draws the digest's pixel art for the screen's ratio
+ * (`emblemFit`): full weight in light, and the lighter inset cut in dark (`darkEmblemPath`). Otherwise it is the
+ * 14-unit grid mark, one weight, which lands on whole pixels at 14px where the 24 × 25 one cannot.
  */
 export function brandMark(className: string, options: { fitted?: boolean } = {}): HTMLElement {
   const mark = document.createElement('span');
@@ -104,7 +241,7 @@ export function brandMark(className: string, options: { fitted?: boolean } = {})
   mark.setAttribute('data-geld-brand', '');
   if (options.fitted === true) {
     mark.setAttribute(ATTR_FITTED, '');
-    mark.append(fittedEmblem());
+    mark.append(...fittedEmblems());
   } else {
     mark.append(drawn(emblem));
   }
@@ -114,7 +251,7 @@ export function brandMark(className: string, options: { fitted?: boolean } = {})
 let scaleQuery: MediaQueryList | null = null;
 
 function refitEmblems(): void {
-  for (const mark of document.querySelectorAll(`[${ATTR_FITTED}]`)) mark.replaceChildren(fittedEmblem());
+  for (const mark of document.querySelectorAll(`[${ATTR_FITTED}]`)) mark.replaceChildren(...fittedEmblems());
   armScaleQuery();
 }
 

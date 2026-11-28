@@ -158,7 +158,7 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   Fresh `headSha` → render the panel from the payload (zero crawl).
   Stale/partial/missing → crawler fallback with the same layout, "Updating…" when a summary exists but is behind.
   **The panel (`review/panel.ts`, `.geld-review`) grows out of the bottom of the description card**: inserted right after the card (`[data-geld-attached]` squares its bottom corners, the panel's top ones are square too, `margin-top: -1px` shares the border), so the two read as one box.
-  Inside it borrows the merge box's checks list: a summary strip on the status rows' columns (the emblem in the glyph column, `brandMark(…, { fitted: true })`: pixel art from `assets/brand/digest-emblem/` in `currentColor`, so one weight serves both themes, about 18px and overhanging its 16px box so "Geld" stays put, the drawing whose device pixels come nearest 18 CSS pixels at the screen's ratio, shown at one device pixel per unit (`emblemFit`, swapped when zoom or the screen changes the ratio);
+  Inside it borrows the merge box's checks list: a summary strip on the status rows' columns (the emblem in the glyph column, `brandMark(…, { fitted: true })`: pixel art from `assets/brand/digest-emblem/` in `currentColor`, full weight in light and the lighter dark cut in dark, about 18px and overhanging its 16px box so "Geld" stays put, the drawing whose device pixels come nearest 18 CSS pixels at the screen's ratio, shown at one device pixel per unit (`emblemFit`, swapped when zoom or the screen changes the ratio);
   "Geld" as text in the label column;
   then the progress meter, only when there are review threads, resolved or not;
   needs-reply chip, copy), then **the status rows** (`statusRows`, in triage order: *Reviews*, *Review bots*, *Reports*, *CI checks*, *Previews*, *Deployments*;
@@ -2619,6 +2619,12 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   2x: 6 and 4, 35 × 36;
   3x: 9 and 6, 52 × 54).
   At 1.5x the logomark itself fits, and `1.5x.svg` is its path unchanged (pinned by `brand.test.ts`).
+  On a dark theme the fitted emblem shows that drawing with every edge moved in by 0.2 of a band's quarter, the logomark's grid unit.
+  A band of 4 becomes 3.6 and a gap of 3 becomes 3.4, the white file's cut, so the mark on a dark background weighs the same as the light one.
+  At 1.5x, where the drawing is the logomark, the inset is `geld-logomark-white.svg`'s path, and `darkEmblemPath` is pinned to it.
+  The light drawing stays on whole pixels.
+  The dark cut keeps the fractional inset, since snapping it to a whole pixel would put back the heavier weight the inset exists to remove.
+  The dark cut is computed from the drawing, so a redrawn light emblem brings its dark cut with it.
   A real scale factor (Windows 125%, 150%) has Chrome place an inline SVG on whole device pixels, so one device pixel per unit is sharp at every ratio, between the drawn ones too (browser zoom), only a little larger or smaller;
   Puppeteer's emulated `deviceScaleFactor` snaps to CSS pixels instead and blurs fractional ratios, so check those with `--force-device-scale-factor`.
   Redraw them when the logomark changes.
