@@ -75,6 +75,8 @@ describe('reports the reader names by their check', () => {
     expect(read('completed', 'success')).toMatchObject({ state: 'passed', headline: 'Passed' });
     expect(read('completed', 'neutral')).toMatchObject({ state: 'info', headline: 'Neutral' });
     expect(read('completed', 'skipped')).toBeUndefined();
+    const timed = reportsFromChecks([{ name: 'size-limit', status: 'completed', conclusion: 'success', description: 'Successful in 8s', detailsUrl: 'https://example.com/r' }], rules)[0];
+    expect(timed).toMatchObject({ state: 'passed', headline: 'Passed' });
   });
 
   it('gives each check a `*` matches a report of its own', () => {

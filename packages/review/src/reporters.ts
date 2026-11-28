@@ -584,7 +584,8 @@ function readerCheckReport(check: CheckForReport, rule: CheckRule, url: string, 
   if (/^(?:skipped|cancelled|stale)$/.test(conclusion)) return null;
   const running = check.status !== 'completed';
   const state: ReportState = running ? 'info' : /^(?:failure|action_required|timed_out|error)$/.test(conclusion) ? 'failed' : conclusion === 'success' ? 'passed' : 'info';
-  const said = words.replace(/\.$/, '').trim();
+  // GitHub's own words for the run ("Successful in 8s", "Started 2m ago") say no more than the state does.
+  const said = /^(?:failing|successful|in progress|queued|pending|completed|started|waiting)\b/i.test(words) ? '' : words.replace(/\.$/, '').trim();
   const headline = said !== '' ? said : running ? 'Running' : state === 'failed' ? 'Failed' : state === 'passed' ? 'Passed' : 'Neutral';
   return { reporter: `custom:${rule.label.toLowerCase()}`, title: rule.label, anchor: `check:${check.name}`, author: '', state, headline, url };
 }
