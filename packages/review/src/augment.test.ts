@@ -54,6 +54,15 @@ describe('Augment Code', () => {
     expect(isReviewShaped(parseBotBody(SUMMARY, 'augment', 'issuecomment-1'))).toBe(false);
   });
 
+  it('reads no clean word, score or verdict in a PR summary, whatever the change it describes', () => {
+    // A summary words the change as the author does: "no issues", "looks good", "5/5" or "Verdict:" are about the code.
+    for (const words of ['Adds a fallback for reports with no issues.', 'Keeps the layout that looks good on mobile.', 'Scores each answer 5/5 at most.', 'Prints "Verdict: approve" in the CLI.']) {
+      const parsed = parseBotBody(SUMMARY.replace('This PR fixes 2 bugs in the retry loop and adds a timeout.', words), 'augment', 'issuecomment-1');
+      expect(parsed).toMatchObject({ count: null, score: null, clean: false });
+      expect(isReviewShaped(parsed)).toBe(false);
+    }
+  });
+
   it('grades a finding by its severity line', () => {
     expect(findingSeverity(FINDING)).toBe('medium');
   });

@@ -779,18 +779,21 @@ export function parseBotBody(body: string, botId: string, anchor?: string): Pars
     // ...nor with a condition after it ("ready to merge after the failing check is fixed", "once …", "if …").
     !/\bready to merge\s+(?:after|once|when|if|provided|pending|following|as soon as|but|except|unless)\b/i.test(weighed);
   // CodeRabbit's chat answers in anyone's words ("The fix is correct. No issues found."): only its review's own clean
-  // word, or a review that counts none, is clean.
+  // word, or a review that counts none, is clean. Augment's PR Summary describes the change in the author's terms ("adds
+  // a fallback for reports with no issues"): only a review that counts none is clean.
   const clean =
     botId === 'coderabbit'
       ? (count === null || count === 0) && (/\bno actionable comments were generated\b/i.test(text) || (count === 0 && shaped !== null))
-      : !needsHuman &&
-        (count === null || count === 0) &&
-        (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) ||
-          /\bno actionable comments\b/i.test(text) ||
-          /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) ||
-          readyToMerge ||
-          approved ||
-          (count === 0 && (score === null || botId === 'greptile' || shaped !== null)));
+      : botId === 'augment'
+        ? count === 0 && shaped !== null
+        : !needsHuman &&
+          (count === null || count === 0) &&
+          (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) ||
+            /\bno actionable comments\b/i.test(text) ||
+            /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) ||
+            readyToMerge ||
+            approved ||
+            (count === 0 && (score === null || botId === 'greptile' || shaped !== null)));
   // A severity word under a negation is not a severity: "no established behavioral blocker", "no critical issues",
   // "without security risk". The denied phrase goes before the words are weighed.
   const affirmed = weighed.replace(/\b(?:no|not|without|zero|non-)(?:\s+\w+){0,3}[\s-]+(?:high severity|critical|blockers?|blocking|security (?:issues?|vulnerabilit(?:y|ies)|risks?))\b/gi, '');
@@ -802,11 +805,13 @@ export function parseBotBody(body: string, botId: string, anchor?: string): Pars
         ? 'low'
         : null;
   const changesRequested = /\b(?:verdict|assessment)\W{0,6}(?:request(?:s|ed)? changes|changes requested)\b/i.test(weighed);
-  // CodeRabbit scores nothing and states no verdict in words: a "5/5" or "Verdict: …" from it is chat.
+  // CodeRabbit and Augment score nothing and state no verdict in words: a "5/5" or "Verdict: …" from them is chat, or
+  // Augment's summary of the change.
   const coderabbit = botId === 'coderabbit';
-  const verdict = coderabbit ? {} : needsHuman ? ({ verdict: 'needs-human' } as const) : changesRequested ? ({ verdict: 'changes-requested' } as const) : {};
+  const shapedOnly = coderabbit || botId === 'augment';
+  const verdict = shapedOnly ? {} : needsHuman ? ({ verdict: 'needs-human' } as const) : changesRequested ? ({ verdict: 'changes-requested' } as const) : {};
   const unthreaded = coderabbit ? outsideDiffCount(text) + (reviewBody ? failedPreMergeCount(text) : 0) : 0;
-  return { count: Number.isFinite(count) ? count : null, score: !coderabbit && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...(unthreaded > 0 ? { unthreaded } : {}) };
+  return { count: Number.isFinite(count) ? count : null, score: !shapedOnly && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...(unthreaded > 0 ? { unthreaded } : {}) };
 }
 
 export interface RawCheckRun {
