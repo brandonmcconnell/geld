@@ -83,17 +83,18 @@ describe('dark cut', () => {
 
   it('keeps every density inside its own box', () => {
     for (const art of DIGEST_EMBLEMS) {
-      const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(art.svg);
-      const width = Number(box?.[1]);
-      const height = Number(box?.[2]);
-      const path = darkEmblemPath(pathOf(art.svg));
-      const start = /^M([\d.]+) ([\d.]+)/.exec(path);
-      const x = Number(start?.[1]);
-      const y = Number(start?.[2]);
-      expect(x).toBeGreaterThan(0);
-      expect(y).toBeGreaterThan(0);
-      expect(x).toBeLessThan(width);
-      expect(y).toBeLessThan(height);
+      const numbers = darkEmblemPath(pathOf(art.svg)).match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+      expect(numbers.length).toBeGreaterThan(20);
+      expect(numbers.length % 2).toBe(0);
+      for (let index = 0; index < numbers.length; index += 2) {
+        const x = numbers[index];
+        const y = numbers[index + 1];
+        if (x === undefined || y === undefined) throw new Error('dark path has an unpaired coordinate');
+        expect(x).toBeGreaterThan(0);
+        expect(y).toBeGreaterThan(0);
+        expect(x).toBeLessThan(art.width);
+        expect(y).toBeLessThan(art.height);
+      }
     }
   });
 
