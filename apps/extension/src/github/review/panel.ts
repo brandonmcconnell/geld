@@ -755,9 +755,10 @@ function focusKeyOf(root: Element | null): string | null {
   return active.closest(`[${ATTR_FOCUS}]`)?.getAttribute(ATTR_FOCUS) ?? null;
 }
 
-function restoreFocus(root: Element, key: string | null): void {
+/** Focus the element with focus key `key` in `root`. Keys carry check names and links, so they are compared, never put in a selector. */
+export function restoreFocus(root: Element, key: string | null): void {
   if (key === null) return;
-  const target = root.querySelector<HTMLElement>(`[${ATTR_FOCUS}="${key}"]`);
+  const target = [...root.querySelectorAll<HTMLElement>(`[${ATTR_FOCUS}]`)].find((node) => node.getAttribute(ATTR_FOCUS) === key);
   target?.focus({ preventScroll: true });
 }
 
