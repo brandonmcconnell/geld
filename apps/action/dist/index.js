@@ -32536,14 +32536,14 @@ var REVIEW_BOTS = [
     // Augment Code (augmentcode.com, `augmentcode[bot]`): a "PR Summary" comment that states no verdict, then a review
     // whose body reads "Review completed. N suggestions posted." with each finding a thread graded "**Severity:
     // medium**", or "No suggestions at this time." when it found nothing. Its Deep Code Review Agent, under the same
-    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one; it posts no
-    // check run. Seen Nov 2026.
+    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one, as do the
+    // `auggie review` its docs lead with and `augmentcode review`; it posts no check run. Seen Nov 2026.
     id: "augment",
     title: "Augment Code",
     appId: 1027498,
     logins: ["augmentcode[bot]"],
     checkNames: [],
-    triggers: ["augment review"],
+    triggers: ["augment review", "auggie review", "augmentcode review"],
     firstSignMs: 10 * 6e4,
     configFiles: [],
     conversational: true

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botAppAvatar, botByLogin, botByTrigger, findingSeverity, isReviewShaped, isTriggerComment, parseBotBody } from './bots';
+import { botAppAvatar, botById, botByLogin, botByTrigger, botsTriggeredBy, findingSeverity, isReviewShaped, isTriggerComment, parseBotBody } from './bots';
 
 // Shapes as Augment Code posts them (Nov 2026): a summary comment, a review body and one thread per finding.
 const SUMMARY =
@@ -22,6 +22,16 @@ describe('Augment Code', () => {
     expect(botByLogin('augmentcode[bot]')?.id).toBe('augment');
     expect(botByTrigger('augment review')?.id).toBe('augment');
     expect(isTriggerComment('augment review')).toBe(true);
+  });
+
+  it('knows every command its docs give, and asks with the one its reviews name', () => {
+    // docs.augmentcode.com/codereview: `auggie review`, `augment review` or `augmentcode review`.
+    for (const command of ['auggie review', 'augment review', 'augmentcode review', 'Auggie Review']) {
+      expect(botByTrigger(command)?.id).toBe('augment');
+      expect(isTriggerComment(command)).toBe(true);
+      expect(botsTriggeredBy(command).map((bot) => bot.id)).toEqual(['augment']);
+    }
+    expect(botById('augment')?.triggers[0]).toBe('augment review');
   });
 
   it('wears its App\'s mark, not the bot account\'s', () => {
