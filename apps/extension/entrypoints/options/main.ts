@@ -30,6 +30,7 @@ import {
   actionsFor,
   allHosts,
   authorRuleProblem,
+  checkRuleProblem,
   pluralize,
   sectionsFor,
   serializeSettingsPayload,
@@ -78,6 +79,20 @@ installErrorCapture('options');
 /* ------------------------------------------------------------------ helpers */
 
 type Tone = 'success' | 'error' | 'neutral';
+
+/** The Experiments section's list fields: the review bots and the checks the digest reads as bots, reports and previews. */
+const REVIEW_LIST_PROBLEM = {
+  reviewBots: authorRuleProblem,
+  reviewBotChecks: (line: string) => checkRuleProblem(line, 'login'),
+  reportChecks: (line: string) => checkRuleProblem(line, 'title'),
+  previewChecks: (line: string) => checkRuleProblem(line, 'title'),
+} as const satisfies Record<string, (line: string) => string | null>;
+type ReviewListKey = keyof typeof REVIEW_LIST_PROBLEM;
+const REVIEW_LIST_IDS: Readonly<Record<ReviewListKey, string>> = { reviewBots: 'review-bots', reviewBotChecks: 'review-bot-checks', reportChecks: 'report-checks', previewChecks: 'preview-checks' };
+
+function isReviewListKey(key: string): key is ReviewListKey {
+  return Object.hasOwn(REVIEW_LIST_PROBLEM, key);
+}
 
 interface StatusReporter {
   (message: string, tone: Tone): void;
@@ -802,7 +817,7 @@ async function main(): Promise<void> {
     reviewSwitches.push({ field, set: bound.set });
     return block([el('div', 'geld-row options__field-row', [head, button]), ...extra]);
   };
-  let reviewBotsArea: HTMLTextAreaElement | null = null;
+  const reviewListAreas = new Map<ReviewListKey, HTMLTextAreaElement>();
   const aiFieldKeys = new Set<string>(['aiEnabled', 'aiBaseUrl', 'aiModel', 'aiJev', 'aiDecisionModel']);
   let aiRendered = false;
   let keyFieldShown = false;
@@ -849,36 +864,38 @@ async function main(): Promise<void> {
       show(settings);
       choiceSetters.push(show);
       block([el('div', 'geld-row options__field-row', [head, group]), note]);
-    } else if (field.kind === 'list' && field.key === 'reviewBots') {
+    } else if (field.kind === 'list' && isReviewListKey(field.key)) {
+      const key = field.key;
       const { head } = fieldHead(field);
       const area = el('textarea', 'geld-textarea geld-code options__textarea');
-      area.id = 'review-bots';
+      area.id = REVIEW_LIST_IDS[key];
       area.rows = field.rows;
       area.spellcheck = false;
       area.placeholder = field.placeholder;
       area.setAttribute('aria-label', field.label);
-      area.value = settings.reviewBots.join('\n');
+      area.value = settings[key].join('\n');
+      const syntax = el('ul', 'geld-help options__syntax', field.syntax.map((line) => el('li', '', richText(line))));
       const statusEl = el('span', 'geld-status');
       statusEl.setAttribute('aria-live', 'polite');
       const status = statusReporter(statusEl);
       const save = el('button', 'geld-button geld-button--primary', [field.saveLabel]);
       save.type = 'button';
       area.addEventListener('input', () => {
-        status(area.value.trim() !== settings.reviewBots.join('\n') ? 'Unsaved changes' : '', 'neutral');
+        status(area.value.trim() !== settings[key].join('\n') ? 'Unsaved changes' : '', 'neutral');
       });
       save.addEventListener('click', async () => {
-        const reviewBots = parsePatternList(area.value);
-        const problem = reviewBots.map(authorRuleProblem).find((entry): entry is string => entry !== null) ?? null;
+        const lines = parsePatternList(area.value);
+        const problem = lines.map(REVIEW_LIST_PROBLEM[key]).find((entry): entry is string => entry !== null) ?? null;
         if (problem !== null) {
           status(problem, 'error');
           return;
         }
-        settings = await settingsItem.patch({ reviewBots });
-        area.value = reviewBots.join('\n');
-        status(`Saved ${pluralize(reviewBots.length, 'bot', 'bots')}`, 'success');
+        settings = await settingsItem.patch({ [key]: lines });
+        area.value = lines.join('\n');
+        status(`Saved ${key === 'reviewBots' ? pluralize(lines.length, 'bot', 'bots') : pluralize(lines.length, 'check', 'checks')}`, 'success');
       });
-      reviewBotsArea = area;
-      block([head, area, el('div', 'geld-row options__actions', [statusEl, save])]);
+      reviewListAreas.set(key, area);
+      block([head, area, syntax, el('div', 'geld-row options__actions', [statusEl, save])]);
     }
   }
 
@@ -1565,7 +1582,7 @@ async function main(): Promise<void> {
     const nextSyntaxes = next.testSyntaxes.join('\n');
     if (syntaxArea !== null && nextSyntaxes !== syntaxSaved && parsePatternList(syntaxArea.value).join('\n') === syntaxSaved) syntaxArea.value = nextSyntaxes;
     syntaxSaved = nextSyntaxes;
-    if (reviewBotsArea !== null && document.activeElement !== reviewBotsArea) reviewBotsArea.value = next.reviewBots.join('\n');
+    for (const [key, area] of reviewListAreas) if (document.activeElement !== area) area.value = next[key].join('\n');
     if (document.activeElement !== hostsArea) hostsArea.value = next.enterpriseHosts.join('\n');
     runTester();
   });

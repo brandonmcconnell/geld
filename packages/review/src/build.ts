@@ -6,7 +6,8 @@
 import type { AddressedEvidence, GeldPrMeta, ProducerRecord, ReviewItem, ReviewSummary, ReviewerRecord, ReviewerState } from './model';
 import { parsePreviews, previewDocFromMarkdown } from './previews';
 import { META_VERSION, PAYLOAD_BUDGET, STATUS_RANK, truncateMeta } from './model';
-import { isTriggerComment, looksLikeBotLogin, resolveBotId, verdictsFrom } from './bots';
+import type { CheckRule } from '@geld/core';
+import { isTriggerComment, looksLikeBotLogin, resolveBotId, verdictsFrom, withCheckLogins } from './bots';
 import type { BotComment, RawCheckRun } from './bots';
 import type { CommentReaction, RawComment } from './cluster';
 import { clusterComments, isBotOnly } from './cluster';
@@ -71,6 +72,8 @@ export interface BuildOptions {
   readonly producer: ProducerRecord;
   readonly generatedAt: string;
   readonly extraBotLogins?: readonly string[];
+  /** Checks named as review bots' runs (`login: check` entries of the `extra-bots` input). */
+  readonly botChecks?: readonly CheckRule[];
   readonly previous?: GeldPrMeta | null;
   readonly previousBody?: string;
   /** Fresh model output for items whose sources changed. */
@@ -216,7 +219,7 @@ function semanticMap(entries: readonly AddressedOutputItem[]): Map<string, Addre
 }
 
 export function buildMeta(pr: RawPullRequest, options: BuildOptions): GeldPrMeta {
-  const extra = options.extraBotLogins ?? [];
+  const extra = withCheckLogins(options.extraBotLogins ?? [], options.botChecks ?? []);
   const raw = collectRawComments(pr);
   let items = clusterComments(raw, extra);
   const previous = options.previous ?? null;
@@ -274,7 +277,7 @@ export function buildMeta(pr: RawPullRequest, options: BuildOptions): GeldPrMeta
     })
     .map((entry) => entry.comment);
   // The API gives every review thread, so a bot's silence in threads is evidence (`VerdictOptions.complete`).
-  const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true });
+  const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true, botChecks: options.botChecks ?? [] });
   const previews = pr.comments.flatMap((comment) => parsePreviews(previewDocFromMarkdown(comment.author, `issuecomment-${comment.databaseId}`, comment.body, comment.createdAt)));
   const meta: GeldPrMeta = {
     v: META_VERSION,

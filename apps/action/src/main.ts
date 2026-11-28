@@ -1,4 +1,5 @@
-import { recognizeTickets } from '@geld/core';
+import type { CheckRule } from '@geld/core';
+import { checkRulesOf, parseCheckRule, recognizeTickets } from '@geld/core';
 import { readFileSync } from 'node:fs';
 import {
   ADDRESSED_JSON_SCHEMA,
@@ -49,11 +50,13 @@ function readEventPayload(): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function extraBots(raw: string): readonly string[] {
-  return raw
+/** The `extra-bots` input: bare logins, and `login: check name` entries naming the check that tracks that bot's review. */
+function extraBots(raw: string): { readonly logins: readonly string[]; readonly checks: readonly CheckRule[] } {
+  const entries = raw
     .split(/[,\n]/)
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
+  return { logins: entries.filter((entry) => parseCheckRule(entry) === null), checks: checkRulesOf(entries) };
 }
 
 function fixMode(raw: string): FixMode {
@@ -204,7 +207,7 @@ export async function run(env: Record<string, string | undefined> = process.env,
   const useAi = apiKey !== '' && model !== '';
   const producer: ProducerRecord = { kind: 'action', version: ACTION_VERSION, ai: useAi };
   const generatedAt = new Date().toISOString();
-  const common = { extraBotLogins: extras, previous, previousBody: existing?.body ?? '', maxItems, suggestedFixes } as const;
+  const common = { extraBotLogins: extras.logins, botChecks: extras.checks, previous, previousBody: existing?.body ?? '', maxItems, suggestedFixes } as const;
 
   // Deterministic pass first: the same items the extension's crawler would build.
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });

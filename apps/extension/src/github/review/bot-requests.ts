@@ -1,5 +1,6 @@
+import type { CheckRule } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
-import { ACK_GRACE_MS, botByCheckName, botById, botsTriggeredBy, geldRunAnswer, geldRunBots, isTriggerComment } from '@geld/review';
+import { ACK_GRACE_MS, botById, botForCheck, botsTriggeredBy, geldRunAnswer, geldRunBots, isTriggerComment } from '@geld/review';
 
 /** A bot that answers a trigger with a reaction does so within seconds (Greptile's 👀 in about 5 s): past this it most likely never saw the request. */
 export const REQUEST_ACK_MS = 20_000;
@@ -100,6 +101,8 @@ export interface BotRequestInput {
   /** The verdicts as the page and the payload read them, before any request state is laid over them. */
   readonly bots: readonly BotVerdictRecord[];
   readonly extraLogins: readonly string[];
+  /** The checks the reader named as bots' reviews (`reviewBotChecks`). */
+  readonly botChecks?: readonly CheckRule[];
   readonly now: number;
 }
 
@@ -123,7 +126,7 @@ function acknowledged(id: string, logins: ReadonlySet<string>, trigger: BotComme
   const spoke = input.comments.some((comment) => logins.has(loginKey(comment.author)) && (timeOf(comment.createdAt) >= after || timeOf(comment.editedAt) >= after));
   if (spoke) return true;
   return input.checks.some((check) => {
-    if (botByCheckName(check.name)?.id !== id) return false;
+    if (botForCheck(check.name, input.botChecks)?.id !== id) return false;
     if (check.status === 'queued' || check.status === 'in_progress') return true;
     return timeOf(check.startedAt) >= after || timeOf(check.completedAt) >= after;
   });

@@ -32,6 +32,8 @@
  * - Actions in general (surge-preview, MDN, Cloudflare docs): "Preview URL:" / "Preview" + a link.
  */
 
+import type { CheckRule } from '@geld/core';
+import { checkRuleFor, distinctCheckNames } from '@geld/core';
 import type { PreviewRecord, PreviewStatusRecord } from './model';
 
 export type PreviewStatus = PreviewStatusRecord;
@@ -433,6 +435,61 @@ export function parsePreviews(doc: PreviewDoc): readonly Preview[] {
     if (found.length > 0) return found;
   }
   return [];
+}
+
+/** The host id of a preview the reader named by its check (`previewChecks`); its project is the reader's name for it. */
+export const CHECK_PREVIEW_HOST = 'check';
+
+export interface CheckForPreview {
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly detailsUrl?: string;
+}
+
+function checkPreviewStatus(check: CheckForPreview): PreviewStatus {
+  if (check.status !== 'completed') return 'building';
+  const conclusion = (check.conclusion ?? '').toLowerCase();
+  if (conclusion === 'success') return 'ready';
+  if (/^(?:failure|action_required|timed_out|error)$/.test(conclusion)) return 'failed';
+  if (/^(?:skipped|cancelled|stale)$/.test(conclusion)) return 'skipped';
+  return 'unknown';
+}
+
+/**
+ * The previews the reader named by their checks (`previewChecks`): building while the check runs, its conclusion
+ * after. A Details link off GitHub is the deployment (a commit status's target); one on GitHub (`gitHubHost`, the
+ * page's) is its run, the page to inspect. A rule whose `*` matches several checks gives one preview each.
+ */
+export function previewsFromChecks(checks: readonly CheckForPreview[], rules: readonly CheckRule[], gitHubHost = 'github.com'): readonly Preview[] {
+  const matched = checks.flatMap((check) => {
+    const rule = checkRuleFor(rules, check.name);
+    return rule === null ? [] : [{ check, rule }];
+  });
+  const onGitHub = (url: string): boolean => {
+    const host = hostOf(url).toLowerCase();
+    return host === gitHubHost.toLowerCase() || host === 'github.com' || host.endsWith('.github.com') || host.endsWith('githubusercontent.com');
+  };
+  const groups = new Map<CheckRule, string[]>();
+  for (const { check, rule } of matched) {
+    const names = groups.get(rule);
+    if (names === undefined) groups.set(rule, [check.name]);
+    else names.push(check.name);
+  }
+  const labels = new Map([...groups].filter(([, names]) => names.length > 1).map(([rule, names]) => [rule, distinctCheckNames(names)]));
+  return matched.map(({ check, rule }) => {
+    const names = labels.get(rule);
+    const details = check.detailsUrl ?? null;
+    const away = details !== null && !onGitHub(details);
+    return {
+      host: CHECK_PREVIEW_HOST,
+      project: names === undefined ? rule.label : `${rule.label} · ${names.get(check.name) ?? check.name}`,
+      status: checkPreviewStatus(check),
+      url: away ? details : null,
+      inspectUrl: away ? null : details,
+      anchor: `check:${check.name}`,
+    };
+  });
 }
 
 /** Identity of the deployed thing across comments: the same host's same project supersedes itself. */

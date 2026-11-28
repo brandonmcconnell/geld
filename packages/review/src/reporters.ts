@@ -6,6 +6,8 @@
  * in the panel's Reports row, where the comment opens in place.
  */
 
+import type { CheckRule } from '@geld/core';
+import { checkRuleFor, distinctCheckNames } from '@geld/core';
 import { REVIEW_BOTS } from './bots';
 
 export type ReportState = 'failed' | 'passed' | 'info';
@@ -576,14 +578,28 @@ function headlineOf(description: string | undefined, state: ReportState): string
   return state === 'failed' ? 'Failed' : state === 'passed' ? 'Passed' : 'Running';
 }
 
-/** The report a check is, when its Details lead to a known reporter and it has something to say. */
-export function readCheckReport(check: CheckForReport): Report | null {
+/** A check the reader named as a report (`reportChecks`): its state from the conclusion, its words as the headline. */
+function readerCheckReport(check: CheckForReport, rule: CheckRule, url: string, words: string): Report | null {
+  const conclusion = (check.conclusion ?? '').toLowerCase();
+  if (/^(?:skipped|cancelled|stale)$/.test(conclusion)) return null;
+  const running = check.status !== 'completed';
+  const state: ReportState = running ? 'info' : /^(?:failure|action_required|timed_out|error)$/.test(conclusion) ? 'failed' : conclusion === 'success' ? 'passed' : 'info';
+  // GitHub's own words for the run ("Successful in 8s", "Started 2m ago") say no more than the state does.
+  const said = /^(?:failing|successful|in progress|queued|pending|completed|started|waiting)\b/i.test(words) ? '' : words.replace(/\.$/, '').trim();
+  const headline = said !== '' ? said : running ? 'Running' : state === 'failed' ? 'Failed' : state === 'passed' ? 'Passed' : 'Neutral';
+  return { reporter: `custom:${rule.label.toLowerCase()}`, title: rule.label, anchor: `check:${check.name}`, author: '', state, headline, url };
+}
+
+/** The report a check is, when the reader named it as one or its Details lead to a known reporter, and it has something to say. */
+export function readCheckReport(check: CheckForReport, rules: readonly CheckRule[] = []): Report | null {
   if (check.detailsUrl === undefined) return null;
   // GitHub's merge box prefixes a check run's own words with its timing ("Failing after 7s — Pull Request #12 Alerts: …").
   const rawWords = (check.description ?? '')
     .replace(/^(?:failing|successful|in progress|queued|pending|completed|skipped|cancelled)\b[^—–-]*[—–-]\s*/i, '')
     .replace(/^[\s—–-]+/, '')
     .trim();
+  const rule = checkRuleFor(rules, check.name);
+  if (rule !== null) return readerCheckReport(check, rule, check.detailsUrl, rawWords);
   const reporter = checkReporterFor(check.detailsUrl, check.name, rawWords);
   if (reporter === null || reporter.ignore?.(check.name, rawWords) === true) return null;
   const conclusion = (check.conclusion ?? '').toLowerCase();
@@ -600,10 +616,23 @@ export function readCheckReport(check: CheckForReport): Report | null {
   return { reporter: reporter.id, title: reporter.title, anchor: `check:${check.name}`, author: '', state, headline, ...(project === null ? {} : { project }), ...(short === undefined ? {} : { short }), url: check.detailsUrl };
 }
 
-export function reportsFromChecks(checks: readonly CheckForReport[]): readonly Report[] {
-  return checks.flatMap((check) => {
-    const report = readCheckReport(check);
-    return report === null ? [] : [report];
+export function reportsFromChecks(checks: readonly CheckForReport[], rules: readonly CheckRule[] = []): readonly Report[] {
+  const reports = checks.flatMap((check) => {
+    const report = readCheckReport(check, rules);
+    return report === null ? [] : [{ report, check }];
+  });
+  // A reader's rule with a `*` can match several checks: each is a report of its own, told apart by its name.
+  const groups = new Map<string, string[]>();
+  for (const { report, check } of reports) {
+    if (!report.reporter.startsWith('custom:')) continue;
+    const names = groups.get(report.reporter);
+    if (names === undefined) groups.set(report.reporter, [check.name]);
+    else names.push(check.name);
+  }
+  const labels = new Map([...groups].filter(([, names]) => names.length > 1).map(([id, names]) => [id, distinctCheckNames(names)]));
+  return reports.map(({ report, check }) => {
+    const names = labels.get(report.reporter);
+    return names === undefined ? report : { ...report, project: names.get(check.name) ?? check.name };
   });
 }
 

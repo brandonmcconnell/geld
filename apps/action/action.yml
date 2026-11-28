@@ -24,7 +24,7 @@ inputs:
     required: false
     default: bots
   extra-bots:
-    description: Extra bot logins to treat as review bots, comma-separated.
+    description: "Extra bot logins to treat as review bots, comma-separated. An entry like 'my-reviewer[bot]: Internal code review' also names the check that tracks that bot's review."
     required: false
   max-items:
     description: Soft cap on items kept in the payload (open first).

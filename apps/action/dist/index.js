@@ -1311,6 +1311,109 @@ var init_change_kinds = __esm({
   }
 });
 
+// ../../packages/core/src/pr-authors.ts
+function escapeRegExp2(text) {
+  return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
+}
+function authorPatternToRegExp(pattern) {
+  return new RegExp(`^${pattern.split("*").map(escapeRegExp2).join(".*")}$`, "i");
+}
+function normalizeAuthorRule(line) {
+  const trimmed = line.trim();
+  if (trimmed === "" || trimmed.startsWith("#")) return null;
+  return trimmed.replace(/^@/, "");
+}
+function authorRuleProblem(line) {
+  const rule = normalizeAuthorRule(line);
+  if (rule === null) return null;
+  if (/\s/.test(rule)) return `"${rule}" contains whitespace; logins never do.`;
+  return null;
+}
+function compileAuthorRules(lines2) {
+  const rules = [];
+  for (const line of lines2) {
+    const rule = normalizeAuthorRule(line);
+    if (rule !== null && authorRuleProblem(rule) === null) rules.push({ raw: rule, regexp: authorPatternToRegExp(rule) });
+  }
+  if (rules.length === 0) return NEVER;
+  const explain = (login) => rules.find((rule) => rule.regexp.test(login))?.raw ?? null;
+  return { isEmpty: false, explain, hides: (login) => explain(login) !== null };
+}
+var NEVER;
+var init_pr_authors = __esm({
+  "../../packages/core/src/pr-authors.ts"() {
+    "use strict";
+    NEVER = { hides: () => false, explain: () => null, isEmpty: true };
+  }
+});
+
+// ../../packages/core/src/check-rules.ts
+function parseCheckRule(line) {
+  const trimmed = line.trim();
+  if (trimmed === "" || trimmed.startsWith("#")) return null;
+  const colon = trimmed.indexOf(":");
+  if (colon < 0) return null;
+  const label = trimmed.slice(0, colon).trim().replace(/^@/, "");
+  const check2 = trimmed.slice(colon + 1).trim();
+  return label === "" || check2 === "" ? null : { label, check: check2 };
+}
+function checkRulesOf(lines2) {
+  return lines2.flatMap((line) => {
+    const rule = parseCheckRule(line);
+    return rule === null ? [] : [rule];
+  });
+}
+function checkRuleProblem(line, label) {
+  const trimmed = line.trim();
+  if (trimmed === "" || trimmed.startsWith("#")) return null;
+  const rule = parseCheckRule(trimmed);
+  if (rule === null) return `"${trimmed}" needs a ${label === "login" ? "login" : "name"} and a check, like "${label === "login" ? "my-reviewer[bot]" : "Bundle size"}: ${label === "login" ? "Internal code review" : "size-limit"}".`;
+  if (label === "login") {
+    if (rule.label.includes("*")) return `"${rule.label}" is a pattern; name the bot's login exactly.`;
+    return authorRuleProblem(rule.label);
+  }
+  return null;
+}
+function escapeRegExp3(text) {
+  return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
+}
+function patternOf(check2) {
+  return new RegExp(`^${check2.trim().split("*").map(escapeRegExp3).join(".*")}$`, "i");
+}
+function namesOf(name) {
+  const whole = name.replace(/\s+/g, " ").trim();
+  const bare = whole.replace(/\s*\([^)]*\)$/, "");
+  const job = bare.includes(" / ") ? bare.slice(bare.lastIndexOf(" / ") + 3) : bare;
+  return [whole, bare, job];
+}
+function checkJobName(name) {
+  return namesOf(name)[2] ?? name;
+}
+function distinctCheckNames(names) {
+  const jobs = names.map(checkJobName);
+  const counts = /* @__PURE__ */ new Map();
+  for (const job of jobs) counts.set(job.toLowerCase(), (counts.get(job.toLowerCase()) ?? 0) + 1);
+  return new Map(
+    names.map((name, index) => {
+      const job = jobs[index] ?? name;
+      return [name, (counts.get(job.toLowerCase()) ?? 0) > 1 ? name : job];
+    })
+  );
+}
+function checkNameMatches(pattern, name) {
+  const regexp = patternOf(pattern);
+  return namesOf(name).some((candidate) => candidate !== "" && regexp.test(candidate));
+}
+function checkRuleFor(rules, name) {
+  return rules.find((rule) => checkNameMatches(rule.check, name)) ?? null;
+}
+var init_check_rules = __esm({
+  "../../packages/core/src/check-rules.ts"() {
+    "use strict";
+    init_pr_authors();
+  }
+});
+
 // ../../packages/core/src/comment-lines.ts
 function commentSyntaxFor(path) {
   const base = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
@@ -2128,7 +2231,16 @@ function parseUnifiedDiff(diffText) {
   const files = [];
   let current = null;
   let inHunk = false;
+  const closeHunk = () => {
+    if (current === null || current.hunkOld.length === 0 && current.hunkNew.length === 0) return;
+    const kept = commonLines(current.hunkOld, current.hunkNew);
+    current.wsAdditions += current.hunkNew.length - kept;
+    current.wsDeletions += current.hunkOld.length - kept;
+    current.hunkOld = [];
+    current.hunkNew = [];
+  };
   const flush = () => {
+    closeHunk();
     if (current !== null) {
       const kinds = [];
       if (current.renamed && current.hunks === 0) kinds.push("renames");
@@ -2148,6 +2260,9 @@ function parseUnifiedDiff(diffText) {
         const kept = new Set(named(current.newSide));
         const removedImports = [...new Set(named(current.oldSide))].filter((specifier) => !kept.has(specifier));
         if (removedImports.length > 0) stats = { ...stats, removedImports };
+      }
+      if (!current.binary && (current.wsAdditions !== current.additions || current.wsDeletions !== current.deletions)) {
+        stats = { ...stats, ignoringWhitespace: { additions: current.wsAdditions, deletions: current.wsDeletions } };
       }
       files.push(stats);
     }
@@ -2177,13 +2292,18 @@ function parseUnifiedDiff(diffText) {
         commentAdded: [],
         commentRemoved: [],
         oldSide: canReadImports(path) ? [] : null,
-        newSide: canReadImports(path) ? [] : null
+        newSide: canReadImports(path) ? [] : null,
+        hunkOld: [],
+        hunkNew: [],
+        wsAdditions: 0,
+        wsDeletions: 0
       };
       inHunk = false;
       continue;
     }
     if (current === null) continue;
     if (line.startsWith("@@")) {
+      closeHunk();
       inHunk = true;
       current.hunks += 1;
       current.oldSide?.push([]);
@@ -2211,6 +2331,7 @@ function parseUnifiedDiff(diffText) {
       current.additions += 1;
       const text = line.slice(1);
       current.added.push(text.replace(WHITESPACE, ""));
+      current.hunkNew.push(text.replace(WHITESPACE, ""));
       current.newSide?.at(-1)?.push(text);
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.newState)) current.commentAdded.push(current.newLine);
       current.newLine += 1;
@@ -2218,11 +2339,15 @@ function parseUnifiedDiff(diffText) {
       current.deletions += 1;
       const text = line.slice(1);
       current.removed.push(text.replace(WHITESPACE, ""));
+      current.hunkOld.push(text.replace(WHITESPACE, ""));
       current.oldSide?.at(-1)?.push(text);
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.oldState)) current.commentRemoved.push(current.oldLine);
       current.oldLine += 1;
     } else if (line.startsWith(" ") || line === "") {
       const text = line.slice(1);
+      const stripped = text.replace(WHITESPACE, "");
+      current.hunkOld.push(stripped);
+      current.hunkNew.push(stripped);
       current.oldSide?.at(-1)?.push(text);
       current.newSide?.at(-1)?.push(text);
       if (current.syntax !== null) {
@@ -2236,15 +2361,47 @@ function parseUnifiedDiff(diffText) {
   flush();
   return files;
 }
-var MAX_COMMENT_LINES, HUNK_HEADER, WHITESPACE;
+function commonLines(old, next) {
+  let start = 0;
+  while (start < old.length && start < next.length && old[start] === next[start]) start += 1;
+  let end = 0;
+  while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+  const a = old.slice(start, old.length - end);
+  const b = next.slice(start, next.length - end);
+  if (a.length === 0 || b.length === 0) return start + end;
+  if (a.length * b.length > MAX_LCS_CELLS) {
+    const left = /* @__PURE__ */ new Map();
+    for (const line of a) left.set(line, (left.get(line) ?? 0) + 1);
+    let matched = 0;
+    for (const line of b) {
+      const count = left.get(line) ?? 0;
+      if (count === 0) continue;
+      left.set(line, count - 1);
+      matched += 1;
+    }
+    return start + end + matched;
+  }
+  let previous = new Uint32Array(b.length + 1);
+  let row = new Uint32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      row[j] = a[i - 1] === b[j - 1] ? (previous[j - 1] ?? 0) + 1 : Math.max(previous[j] ?? 0, row[j - 1] ?? 0);
+    }
+    [previous, row] = [row, previous];
+  }
+  return start + end + (previous[b.length] ?? 0);
+}
+var DIFF_PARSE_VERSION, MAX_COMMENT_LINES, HUNK_HEADER, WHITESPACE, MAX_LCS_CELLS;
 var init_diff_parse = __esm({
   "../../packages/core/src/diff-parse.ts"() {
     "use strict";
     init_comment_lines();
     init_file_flow();
+    DIFF_PARSE_VERSION = 2;
     MAX_COMMENT_LINES = 2e3;
     HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
     WHITESPACE = /\s+/g;
+    MAX_LCS_CELLS = 4e6;
   }
 });
 
@@ -2736,6 +2893,9 @@ function normalizeSettings(value) {
     quickReview: bool(record4, "quickReview", DEFAULT_SETTINGS.quickReview),
     holdToMerge: bool(record4, "holdToMerge", DEFAULT_SETTINGS.holdToMerge),
     reviewBots: isStringArray(record4.reviewBots) ? record4.reviewBots : DEFAULT_SETTINGS.reviewBots,
+    reviewBotChecks: isStringArray(record4.reviewBotChecks) ? record4.reviewBotChecks : DEFAULT_SETTINGS.reviewBotChecks,
+    reportChecks: isStringArray(record4.reportChecks) ? record4.reportChecks : DEFAULT_SETTINGS.reportChecks,
+    previewChecks: isStringArray(record4.previewChecks) ? record4.previewChecks : DEFAULT_SETTINGS.previewChecks,
     aiEnabled: bool(record4, "aiEnabled", DEFAULT_SETTINGS.aiEnabled),
     aiBaseUrl: typeof record4.aiBaseUrl === "string" ? normalizeAiBaseUrl(record4.aiBaseUrl) : DEFAULT_SETTINGS.aiBaseUrl,
     issueTracker: parseIssueTracker(record4.issueTracker),
@@ -2851,6 +3011,9 @@ var init_settings = __esm({
       quickReview: true,
       holdToMerge: false,
       reviewBots: [],
+      reviewBotChecks: [],
+      reportChecks: [],
+      previewChecks: [],
       aiEnabled: false,
       aiBaseUrl: "",
       aiModel: "",
@@ -3291,42 +3454,6 @@ var init_format = __esm({
   }
 });
 
-// ../../packages/core/src/pr-authors.ts
-function escapeRegExp2(text) {
-  return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
-}
-function authorPatternToRegExp(pattern) {
-  return new RegExp(`^${pattern.split("*").map(escapeRegExp2).join(".*")}$`, "i");
-}
-function normalizeAuthorRule(line) {
-  const trimmed = line.trim();
-  if (trimmed === "" || trimmed.startsWith("#")) return null;
-  return trimmed.replace(/^@/, "");
-}
-function authorRuleProblem(line) {
-  const rule = normalizeAuthorRule(line);
-  if (rule === null) return null;
-  if (/\s/.test(rule)) return `"${rule}" contains whitespace; logins never do.`;
-  return null;
-}
-function compileAuthorRules(lines2) {
-  const rules = [];
-  for (const line of lines2) {
-    const rule = normalizeAuthorRule(line);
-    if (rule !== null && authorRuleProblem(rule) === null) rules.push({ raw: rule, regexp: authorPatternToRegExp(rule) });
-  }
-  if (rules.length === 0) return NEVER;
-  const explain = (login) => rules.find((rule) => rule.regexp.test(login))?.raw ?? null;
-  return { isEmpty: false, explain, hides: (login) => explain(login) !== null };
-}
-var NEVER;
-var init_pr_authors = __esm({
-  "../../packages/core/src/pr-authors.ts"() {
-    "use strict";
-    NEVER = { hides: () => false, explain: () => null, isEmpty: true };
-  }
-});
-
 // ../../packages/core/src/settings-validate.ts
 function testSyntaxProblem(line) {
   const parsed = parseTestSyntax(line);
@@ -3511,6 +3638,9 @@ function collectSettingsIssues(value, path = "settings", catalog = BUNDLED_CATAL
   checkStringList(issues, `${path}.hiddenAuthors`, value.hiddenAuthors, authorRuleProblem);
   checkStringList(issues, `${path}.testSyntaxes`, value.testSyntaxes, testSyntaxProblem);
   checkStringList(issues, `${path}.reviewBots`, value.reviewBots, authorRuleProblem);
+  checkStringList(issues, `${path}.reviewBotChecks`, value.reviewBotChecks, (line) => checkRuleProblem(line, "login"));
+  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, (line) => checkRuleProblem(line, "title"));
+  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, (line) => checkRuleProblem(line, "title"));
   checkStringList(issues, `${path}.enterpriseHosts`, value.enterpriseHosts, hostProblem);
   return issues;
 }
@@ -3685,6 +3815,7 @@ var init_settings_validate = __esm({
     init_glob();
     init_settings();
     init_pr_authors();
+    init_check_rules();
     init_test_patterns();
     init_test_outline();
     CORRUPTED_SETTINGS_COPY = {
@@ -12091,6 +12222,48 @@ var init_settings_schema = __esm({
             saveLabel: "Save bots"
           },
           {
+            kind: "list",
+            key: "reviewBotChecks",
+            label: "Review bot checks",
+            description: "The check that tracks a bot\u2019s review. While it runs, the bot\u2019s pill in Review bots reads running, even before the bot posts. Once it finishes, its result stands until the bot\u2019s comments say more.",
+            popup: false,
+            rows: 3,
+            placeholder: "my-reviewer[bot]: Internal code review",
+            syntax: [
+              "One bot per line, its login then the check: `my-reviewer[bot]: Internal code review`. The bot needs no line in Extra review bots.",
+              "Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments."
+            ],
+            saveLabel: "Save checks"
+          },
+          {
+            kind: "list",
+            key: "reportChecks",
+            label: "Report checks",
+            description: "Checks to show in the Reports row, such as coverage, bundle size or a security scan Geld does not know. Each pill shows the check\u2019s state and its description.",
+            popup: false,
+            rows: 3,
+            placeholder: "Bundle size: size-limit",
+            syntax: [
+              "One report per line, the name to show then the check: `Bundle size: size-limit`.",
+              "Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments."
+            ],
+            saveLabel: "Save checks"
+          },
+          {
+            kind: "list",
+            key: "previewChecks",
+            label: "Preview checks",
+            description: "Checks that deploy a preview, to show in the Previews row. The pill reads building while the check runs. When the check\u2019s Details link leads off GitHub, that link is the preview.",
+            popup: false,
+            rows: 3,
+            placeholder: "Staging: Deploy preview",
+            syntax: [
+              "One preview per line, the name to show then the check: `Staging: Deploy preview`.",
+              "Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments."
+            ],
+            saveLabel: "Save checks"
+          },
+          {
             kind: "choice",
             key: "suggestedFixes",
             label: "Suggested fixes",
@@ -12359,6 +12532,7 @@ __export(src_exports, {
   COUNT_PATTERN: () => COUNT_PATTERN,
   CUSTOM_GROUP_ID: () => CUSTOM_GROUP_ID,
   DEFAULT_SETTINGS: () => DEFAULT_SETTINGS,
+  DIFF_PARSE_VERSION: () => DIFF_PARSE_VERSION,
   DIGEST_VIEWS: () => DIGEST_VIEWS,
   EMPTY_REPO_CONFIG: () => EMPTY_REPO_CONFIG,
   EMPTY_TOTALS: () => EMPTY_TOTALS,
@@ -12414,6 +12588,11 @@ __export(src_exports, {
   checkBooleanMap: () => checkBooleanMap,
   checkCategoryPatterns: () => checkCategoryPatterns,
   checkCustomCategories: () => checkCustomCategories,
+  checkJobName: () => checkJobName,
+  checkNameMatches: () => checkNameMatches,
+  checkRuleFor: () => checkRuleFor,
+  checkRuleProblem: () => checkRuleProblem,
+  checkRulesOf: () => checkRulesOf,
   checkStringList: () => checkStringList,
   choiceFields: () => choiceFields,
   collectRepoConfigIssues: () => collectRepoConfigIssues,
@@ -12436,6 +12615,7 @@ __export(src_exports, {
   diffstatSurfaceJson: () => diffstatSurfaceJson,
   digestViewOf: () => digestViewOf,
   digestViewPatch: () => digestViewPatch,
+  distinctCheckNames: () => distinctCheckNames,
   errorReportFrom: () => errorReportFrom,
   expandBraces: () => expandBraces,
   fetchGitHubProfile: () => fetchGitHubProfile,
@@ -12493,6 +12673,7 @@ __export(src_exports, {
   ownerProbe: () => ownerProbe,
   parseCatalog: () => parseCatalog,
   parseCatalogText: () => parseCatalogText,
+  parseCheckRule: () => parseCheckRule,
   parseCount: () => parseCount,
   parseDiffSummaries: () => parseDiffSummaries,
   parseDiffstatSurfaces: () => parseDiffstatSurfaces,
@@ -12562,6 +12743,7 @@ var init_src = __esm({
     init_catalog_key();
     init_categories();
     init_change_kinds();
+    init_check_rules();
     init_comment_lines();
     init_test_outline();
     init_category_icons();
@@ -32231,6 +32413,7 @@ function isAllowedSummaryAuthor(login, extra = []) {
 }
 
 // ../../packages/review/src/bots.ts
+init_src();
 var ACK_GRACE_MS = 3 * 60 * 1e3;
 var REVIEW_BOTS = [
   {
@@ -32491,6 +32674,20 @@ function botByLogin(login) {
 function botByCheckName(name) {
   const lower = name.toLowerCase();
   return REVIEW_BOTS.find((bot) => bot.checkNames.some((check2) => lower.includes(check2.toLowerCase())) && !(bot.notCheckNames ?? []).some((check2) => lower.includes(check2.toLowerCase()))) ?? null;
+}
+function botForCheck(name, rules = []) {
+  const rule = checkRuleFor(rules, name);
+  if (rule !== null) {
+    const known = botByLogin(rule.label);
+    return known === null ? { id: `custom:${rule.label.toLowerCase()}`, login: rule.label } : { ...known, login: rule.label };
+  }
+  const bot = botByCheckName(name);
+  return bot === null ? null : { ...bot, login: bot.logins[0] ?? bot.id };
+}
+function withCheckLogins(extraLogins, rules) {
+  const out = [...extraLogins];
+  for (const rule of rules) if (!out.some((login) => login.toLowerCase() === rule.label.toLowerCase())) out.push(rule.label);
+  return out;
 }
 function looksLikeBotLogin(login) {
   return login.endsWith("[bot]") || botByLogin(login) !== null;
@@ -33018,7 +33215,9 @@ function checkFindingCount(check2) {
   const match = /\b(\d+)\s+(?:new\s+)?(?:issues?|findings?|bugs?)\s+(?:identified|found)\b/i.exec(checkWords(check2));
   return match?.[1] === void 0 ? null : Number.parseInt(match[1], 10);
 }
-function verdictsFrom(checks, comments, headSha, extraLogins = [], now = Date.now(), options = {}) {
+function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.now(), options = {}) {
+  const checkRules = options.botChecks ?? [];
+  const extraLogins = withCheckLogins(readerLogins, checkRules);
   const byId = /* @__PURE__ */ new Map();
   const checkVerdict = /* @__PURE__ */ new Map();
   const checkStartedAt = /* @__PURE__ */ new Map();
@@ -33031,9 +33230,9 @@ function verdictsFrom(checks, comments, headSha, extraLogins = [], now = Date.no
   const checkBelowBar = /* @__PURE__ */ new Set();
   const shaOver = (existing) => existing.verdict === "failed" && existing.reason !== void 0 && checkSkipped.get(existing.id) === existing.reason && !checkCurrent.has(existing.id) ? UNKNOWN_SHA : existing.reviewedSha;
   for (const check2 of checks) {
-    const bot = botByCheckName(check2.name);
+    const bot = botForCheck(check2.name, checkRules);
     if (bot === null) continue;
-    const login = bot.logins[0] ?? bot.id;
+    const login = bot.login;
     const running = check2.status !== "completed";
     const belowBar = check2.conclusion === "failure" && /\bbelow (?:your|the) required\b/i.test(checkWords(check2));
     const failed = !belowBar && (check2.conclusion === "failure" || check2.conclusion === "timed_out" || check2.conclusion === "cancelled" || check2.conclusion === "action_required" || check2.conclusion === "stale");
@@ -33329,7 +33528,7 @@ function verdictsFrom(checks, comments, headSha, extraLogins = [], now = Date.no
   for (const check2 of checks) {
     if (check2.startedAt === void 0 || check2.status !== "completed") continue;
     const started = Date.parse(check2.startedAt);
-    const bot = botByCheckName(check2.name);
+    const bot = botForCheck(check2.name, checkRules);
     if (bot === null || Number.isNaN(started)) continue;
     const existing = byId.get(bot.id);
     if (existing === void 0) continue;
@@ -34348,6 +34547,7 @@ async function completeChat(options) {
 }
 
 // ../../packages/review/src/previews.ts
+init_src();
 var STATUS_WORDS = [
   [/\b(ready|success(?:ful)?|deployed|live|published|passed|complete[d]?)\b|✅|🟢/i, "ready"],
   [/\b(fail(?:ed|ure)?|error(?:ed)?|broken)\b|❌|🔴/i, "failed"],
@@ -34750,7 +34950,7 @@ function semanticMap(entries) {
   return map2;
 }
 function buildMeta(pr, options) {
-  const extra = options.extraBotLogins ?? [];
+  const extra = withCheckLogins(options.extraBotLogins ?? [], options.botChecks ?? []);
   const raw = collectRawComments(pr);
   let items = clusterComments(raw, extra);
   const previous = options.previous ?? null;
@@ -34794,7 +34994,7 @@ function buildMeta(pr, options) {
     if (!Number.isNaN(a.at) && !Number.isNaN(b.at) && a.at !== b.at) return a.at - b.at;
     return a.rank - b.rank;
   }).map((entry2) => entry2.comment);
-  const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true });
+  const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true, botChecks: options.botChecks ?? [] });
   const previews = pr.comments.flatMap((comment) => parsePreviews(previewDocFromMarkdown(comment.author, `issuecomment-${comment.databaseId}`, comment.body, comment.createdAt)));
   const meta3 = {
     v: META_VERSION,
@@ -34816,6 +35016,7 @@ function botOnlyForRewrite(items) {
 }
 
 // ../../packages/review/src/reporters.ts
+init_src();
 function plural(count, noun) {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
@@ -35597,7 +35798,8 @@ function readEventPayload() {
   return JSON.parse((0, import_node_fs.readFileSync)(path, "utf8"));
 }
 function extraBots(raw) {
-  return raw.split(/[,\n]/).map((entry2) => entry2.trim()).filter((entry2) => entry2 !== "");
+  const entries = raw.split(/[,\n]/).map((entry2) => entry2.trim()).filter((entry2) => entry2 !== "");
+  return { logins: entries.filter((entry2) => parseCheckRule(entry2) === null), checks: checkRulesOf(entries) };
 }
 function fixMode(raw) {
   return FIX_MODES.find((mode) => mode === raw.trim()) ?? "bots";
@@ -35734,7 +35936,7 @@ ${loaded.headBranch ?? ""}`, { provider: "github", host: "github.com", owner: ev
   const useAi = apiKey !== "" && model !== "";
   const producer = { kind: "action", version: ACTION_VERSION, ai: useAi };
   const generatedAt = (/* @__PURE__ */ new Date()).toISOString();
-  const common = { extraBotLogins: extras, previous, previousBody: existing?.body ?? "", maxItems, suggestedFixes };
+  const common = { extraBotLogins: extras.logins, botChecks: extras.checks, previous, previousBody: existing?.body ?? "", maxItems, suggestedFixes };
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });
   if (!useAi) {
     const body2 = renderSummary(draft, { owner: event.owner, repo: event.repo, number: event.number, links: ticketLinks });
