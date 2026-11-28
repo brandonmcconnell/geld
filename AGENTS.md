@@ -281,6 +281,7 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   Not added: Graphite's app posts only size checks on public PRs, Jules is a coding agent, not a reviewer.
   **Augment Code joined in Nov 2026** (`augment`, `augmentcode[bot]`, `augment review`, no check run): its "PR Summary" comment states no verdict, so it is `conversational`, and its count is read only in its review's own shape (`countShapedBy`).
   A review's "N suggestions posted" is the count, its "No suggestions at this time" is clean, and a number in the summary ("fixes 2 bugs") is never a count.
+  Its Deep Code Review Agent, under the same login from late Nov 2026, writes "Review completed with N suggestions." under a `<sup>` badge naming the agent, read the same way (0 is clean): unread, 16 of 52 reviews on 40 public pull requests counted nothing and, the bot being conversational, were no review at all.
   Each finding is a thread graded "**Severity: medium**", which `findingSeverity` already reads.
   It leaves no reaction on a trigger comment and answers with a new review a minute or two later, so it keeps the 45-minute rule.
   Its config file and its refusal wording are not known yet, so neither is registered.

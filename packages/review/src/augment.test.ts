@@ -6,6 +6,9 @@ const SUMMARY =
   '🤖 Augment PR Summary\n\n**Summary:** This PR fixes 2 bugs in the retry loop and adds a timeout.\n\n**Changes:**\n- Retries stop after the configured attempts\n- Requests time out after 30 seconds\n\n<sub>🤖 Was this summary useful? React with 👍 or 👎</sub>';
 const REVIEW = 'Review completed. 2 suggestions posted.\n\n<sub>Fix All in Augment</sub>\n\nComment `augment review` to trigger a new review at any time.';
 const CLEAN_REVIEW = 'Review completed. No suggestions at this time.\n\nComment `augment review` to trigger a new review at any time.';
+// Its Deep Code Review Agent (IronbellyOrg/IronClaude#931, Nov 2026): a badge naming the agent, then the count.
+const DEEP_REVIEW = (count: string): string =>
+  `<sup>[**Deep Code Review Agent**](https://cosmos.augmentcode.com/session?agentId=01M8HYB7S4RB0JA59CC836183M)🐛</sup>\n\nReview completed with ${count}.\n\n<sub>Reviewed commit: \`ee57a87\`</sub>\n\n<!-- cosmos-review-status:v1 {"specialist":"deep","status":"reviewed","unresolved_count":1} -->`;
 const FINDING = '**Severity: medium**\n\nThe retry counter is never reset, so a second request starts with the first one\'s attempts spent.\n\n<sub>Fix This in Augment</sub>';
 
 describe('Augment Code', () => {
@@ -31,6 +34,14 @@ describe('Augment Code', () => {
     const parsed = parseBotBody(CLEAN_REVIEW, 'augment', 'pullrequestreview-2');
     expect(parsed.count).toBe(0);
     expect(parsed.clean).toBe(true);
+  });
+
+  it('counts the suggestions its Deep Code Review Agent left, and reads none as clean', () => {
+    expect(parseBotBody(DEEP_REVIEW('1 suggestion'), 'augment', 'pullrequestreview-3')).toMatchObject({ count: 1, clean: false });
+    expect(parseBotBody(DEEP_REVIEW('3 suggestions'), 'augment', 'pullrequestreview-4')).toMatchObject({ count: 3, clean: false });
+    const none = parseBotBody(DEEP_REVIEW('0 suggestions'), 'augment', 'pullrequestreview-5');
+    expect(none).toMatchObject({ count: 0, clean: true });
+    expect(isReviewShaped(none)).toBe(true);
   });
 
   it('does not take its PR summary for a review', () => {

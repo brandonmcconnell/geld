@@ -319,8 +319,9 @@ export const REVIEW_BOTS: readonly ReviewBot[] = [
   {
     // Augment Code (augmentcode.com, `augmentcode[bot]`): a "PR Summary" comment that states no verdict, then a review
     // whose body reads "Review completed. N suggestions posted." with each finding a thread graded "**Severity:
-    // medium**", or "No suggestions at this time." when it found nothing. `augment review` runs one; it posts no check
-    // run. Seen Nov 2026.
+    // medium**", or "No suggestions at this time." when it found nothing. Its Deep Code Review Agent, under the same
+    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one; it posts no
+    // check run. Seen Nov 2026.
     id: 'augment',
     title: 'Augment Code',
     appId: 1027498,
@@ -435,8 +436,9 @@ export function isReviewShaped(parsed: ParsedBotBody): boolean {
  *   on the rows since fixed.
  * - Entelligence: the "**Issues found:**" list under its scorecard; a
  *   scorecard with no such list found nothing.
- * - Augment: "Review completed. N suggestions posted."; "No suggestions at this
- *   time." is 0.
+ * - Augment: "Review completed. N suggestions posted." or, from its Deep Code
+ *   Review Agent, "Review completed with N suggestions."; "No suggestions at
+ *   this time." is 0.
  * - CodeRabbit: "Actionable comments posted: N" counts its inline comments
  *   only; "Outside diff range comments (N)" and failed pre-merge checks are
  *   findings on top (a review can hold nothing else, geld#94); a review with
@@ -559,7 +561,7 @@ function countShapedBy(botId: string, text: string, reviewBody: boolean): number
       return rows.filter((line) => !/fix detected/i.test(line)).length;
     }
     case 'augment': {
-      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text);
+      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text) ?? /\breview completed with[^\S\n]+(\d+)[^\S\n]+suggestions?\b/i.exec(text);
       if (posted?.[1] !== undefined) return Number.parseInt(posted[1], 10);
       return /\bno suggestions at this time\b/i.test(text) ? 0 : null;
     }

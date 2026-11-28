@@ -32535,8 +32535,9 @@ var REVIEW_BOTS = [
   {
     // Augment Code (augmentcode.com, `augmentcode[bot]`): a "PR Summary" comment that states no verdict, then a review
     // whose body reads "Review completed. N suggestions posted." with each finding a thread graded "**Severity:
-    // medium**", or "No suggestions at this time." when it found nothing. `augment review` runs one; it posts no check
-    // run. Seen Nov 2026.
+    // medium**", or "No suggestions at this time." when it found nothing. Its Deep Code Review Agent, under the same
+    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one; it posts no
+    // check run. Seen Nov 2026.
     id: "augment",
     title: "Augment Code",
     appId: 1027498,
@@ -32654,7 +32655,7 @@ function countShapedBy(botId, text, reviewBody) {
       return rows.filter((line) => !/fix detected/i.test(line)).length;
     }
     case "augment": {
-      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text);
+      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text) ?? /\breview completed with[^\S\n]+(\d+)[^\S\n]+suggestions?\b/i.exec(text);
       if (posted?.[1] !== void 0) return Number.parseInt(posted[1], 10);
       return /\bno suggestions at this time\b/i.test(text) ? 0 : null;
     }
