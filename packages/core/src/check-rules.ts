@@ -73,6 +73,15 @@ export function checkJobName(name: string): string {
   return namesOf(name)[2] ?? name;
 }
 
+/**
+ * How to tell apart checks one rule matched: each one's job name while no other shares it, else its whole name
+ * ("CI / deploy (pull_request)" and "Release / deploy (pull_request)" are both "deploy").
+ */
+export function distinctCheckNames(names: readonly string[]): ReadonlyMap<string, string> {
+  const jobs = names.map(checkJobName);
+  return new Map(names.map((name, index) => [name, jobs.filter((job) => job.toLowerCase() === jobs[index]?.toLowerCase()).length > 1 ? name : (jobs[index] ?? name)]));
+}
+
 export function checkNameMatches(pattern: string, name: string): boolean {
   const regexp = patternOf(pattern);
   return namesOf(name).some((candidate) => candidate !== '' && regexp.test(candidate));

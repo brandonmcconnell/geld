@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkJobName, checkNameMatches, checkRuleFor, checkRuleProblem, checkRulesOf, parseCheckRule } from './check-rules';
+import { checkJobName, checkNameMatches, distinctCheckNames, checkRuleFor, checkRuleProblem, checkRulesOf, parseCheckRule } from './check-rules';
 import { normalizeSettings } from './settings';
 import { validateSettingsDocument } from './settings-validate';
 
@@ -40,6 +40,11 @@ describe('check rules', () => {
     expect(checkNameMatches('Review', 'Review / Internal code review (pull_request)')).toBe(false);
     expect(checkJobName('CI / deploy (pull_request)')).toBe('deploy');
     expect(checkJobName('Chromatic')).toBe('Chromatic');
+  });
+
+  it('tells checks apart by their job name only while no other shares it', () => {
+    const names = distinctCheckNames(['CI / deploy (pull_request)', 'Release / deploy (pull_request)', 'CI / docs (pull_request)']);
+    expect([...names.values()]).toEqual(['CI / deploy (pull_request)', 'Release / deploy (pull_request)', 'docs']);
   });
 
   it('takes the first rule that matches, in the reader’s order', () => {

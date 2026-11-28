@@ -1389,6 +1389,10 @@ function namesOf(name) {
 function checkJobName(name) {
   return namesOf(name)[2] ?? name;
 }
+function distinctCheckNames(names) {
+  const jobs = names.map(checkJobName);
+  return new Map(names.map((name, index) => [name, jobs.filter((job) => job.toLowerCase() === jobs[index]?.toLowerCase()).length > 1 ? name : jobs[index] ?? name]));
+}
 function checkNameMatches(pattern, name) {
   const regexp = patternOf(pattern);
   return namesOf(name).some((candidate) => candidate !== "" && regexp.test(candidate));
@@ -12604,6 +12608,7 @@ __export(src_exports, {
   diffstatSurfaceJson: () => diffstatSurfaceJson,
   digestViewOf: () => digestViewOf,
   digestViewPatch: () => digestViewPatch,
+  distinctCheckNames: () => distinctCheckNames,
   errorReportFrom: () => errorReportFrom,
   expandBraces: () => expandBraces,
   fetchGitHubProfile: () => fetchGitHubProfile,

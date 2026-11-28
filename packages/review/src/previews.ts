@@ -33,7 +33,7 @@
  */
 
 import type { CheckRule } from '@geld/core';
-import { checkJobName, checkRuleFor } from '@geld/core';
+import { checkRuleFor, distinctCheckNames } from '@geld/core';
 import type { PreviewRecord, PreviewStatusRecord } from './model';
 
 export type PreviewStatus = PreviewStatusRecord;
@@ -471,12 +471,12 @@ export function previewsFromChecks(checks: readonly CheckForPreview[], rules: re
     return host === gitHubHost.toLowerCase() || host === 'github.com' || host.endsWith('.github.com') || host.endsWith('githubusercontent.com');
   };
   return matched.map(({ check, rule }) => {
-    const shared = matched.filter((entry) => entry.rule === rule).length > 1;
+    const names = matched.filter((entry) => entry.rule === rule).map((entry) => entry.check.name);
     const details = check.detailsUrl ?? null;
     const away = details !== null && !onGitHub(details);
     return {
       host: CHECK_PREVIEW_HOST,
-      project: shared ? `${rule.label} · ${checkJobName(check.name)}` : rule.label,
+      project: names.length > 1 ? `${rule.label} · ${distinctCheckNames(names).get(check.name) ?? check.name}` : rule.label,
       status: checkPreviewStatus(check),
       url: away ? details : null,
       inspectUrl: away ? null : details,

@@ -7,7 +7,7 @@
  */
 
 import type { CheckRule } from '@geld/core';
-import { checkJobName, checkRuleFor } from '@geld/core';
+import { checkRuleFor, distinctCheckNames } from '@geld/core';
 import { REVIEW_BOTS } from './bots';
 
 export type ReportState = 'failed' | 'passed' | 'info';
@@ -622,8 +622,11 @@ export function reportsFromChecks(checks: readonly CheckForReport[], rules: read
     return report === null ? [] : [{ report, check }];
   });
   // A reader's rule with a `*` can match several checks: each is a report of its own, told apart by its name.
-  const shared = (id: string): boolean => id.startsWith('custom:') && reports.filter((entry) => entry.report.reporter === id).length > 1;
-  return reports.map(({ report, check }) => (shared(report.reporter) ? { ...report, project: checkJobName(check.name) } : report));
+  const sharing = (id: string): readonly string[] => (id.startsWith('custom:') ? reports.filter((entry) => entry.report.reporter === id).map((entry) => entry.check.name) : []);
+  return reports.map(({ report, check }) => {
+    const names = sharing(report.reporter);
+    return names.length > 1 ? { ...report, project: distinctCheckNames(names).get(check.name) ?? check.name } : report;
+  });
 }
 
 export function reportsHealth(reports: readonly Report[]): 'bad' | 'good' | 'pending' {

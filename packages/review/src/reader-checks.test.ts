@@ -92,6 +92,22 @@ describe('reports the reader names by their check', () => {
       ['Load tests', 'web', 'failed'],
     ]);
   });
+
+  it('keeps checks whose job names collide apart, so a failure is never hidden behind a pass', () => {
+    const deploys = checkRulesOf(['Deploys: *deploy*']);
+    const checks = [
+      { name: 'CI / deploy (pull_request)', status: 'completed', conclusion: 'failure', detailsUrl: 'https://example.com/1' },
+      { name: 'Release / deploy (pull_request)', status: 'completed', conclusion: 'success', detailsUrl: 'https://example.com/2' },
+    ];
+    expect(latestReports(reportsFromChecks(checks, deploys)).latest.map((entry) => [entry.project, entry.state])).toEqual([
+      ['CI / deploy (pull_request)', 'failed'],
+      ['Release / deploy (pull_request)', 'passed'],
+    ]);
+    expect(latestPreviews(previewsFromChecks(checks, deploys)).latest.map((entry) => [entry.project, entry.status])).toEqual([
+      ['Deploys · CI / deploy (pull_request)', 'failed'],
+      ['Deploys · Release / deploy (pull_request)', 'ready'],
+    ]);
+  });
 });
 
 describe('previews the reader names by their check', () => {
