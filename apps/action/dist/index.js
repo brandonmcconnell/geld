@@ -32544,6 +32544,7 @@ var REVIEW_BOTS = [
     logins: ["augmentcode[bot]"],
     checkNames: [],
     triggers: ["augment review"],
+    firstSignMs: 10 * 6e4,
     configFiles: [],
     conversational: true
   }

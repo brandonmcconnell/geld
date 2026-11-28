@@ -61,6 +61,12 @@ export interface ReviewBot {
    */
   readonly acknowledges?: 'reaction';
   /**
+   * How long a request may wait for the bot's first sign (a comment, an edit, its check) when it does not react, where
+   * the 60 s every such bot gets is too short: Augment's first word is its review, 2.5 to 8.5 minutes after `augment
+   * review` on 12 public pull requests (Nov 2026), and until then the request read "no response".
+   */
+  readonly firstSignMs?: number;
+  /**
    * The bot resolves its own threads once a later push fixes them (Macroscope edits in "No longer relevant as of
    * <sha>" and resolves), and its docs count a thread outstanding until then: an open thread is a current finding
    * whatever run posted it, so neither a new run, nor a summary, nor a reply sets the open threads aside.
@@ -328,6 +334,7 @@ export const REVIEW_BOTS: readonly ReviewBot[] = [
     logins: ['augmentcode[bot]'],
     checkNames: [],
     triggers: ['augment review'],
+    firstSignMs: 10 * 60_000,
     configFiles: [],
     conversational: true,
   },

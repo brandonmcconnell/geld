@@ -169,7 +169,8 @@ export function botRequestStates(input: BotRequestInput): ReadonlyMap<string, Bo
     if (workflow === 'queued' || acknowledged(id, logins, posted?.comment ?? null, since, input)) continue;
     const start = click?.at ?? since;
     // The workflow's job has to start before it can answer, which takes longer than a bot's reaction.
-    const window = !viaWorkflow && botById(id)?.acknowledges === 'reaction' ? REQUEST_ACK_MS : REQUEST_ACK_SLOW_MS;
+    const bot = botById(id);
+    const window = viaWorkflow ? REQUEST_ACK_SLOW_MS : bot?.acknowledges === 'reaction' ? REQUEST_ACK_MS : (bot?.firstSignMs ?? REQUEST_ACK_SLOW_MS);
     const within = input.now - start < window;
     // Past its window a request is told unanswered only while nothing else has settled it: this visit's own ask, or a
     // verdict still running on the request alone. An old refusal (`verdictsFrom` skips it) never hides a settled review.
