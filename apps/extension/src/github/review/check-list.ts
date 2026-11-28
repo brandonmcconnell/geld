@@ -287,10 +287,3 @@ export function placeCheckListGear(target: HTMLElement, onChange: () => void): v
   });
   target.append(wrap);
 }
-
-export function removeCheckListGear(target: HTMLElement): void {
-  const button = target.querySelector<HTMLElement>(`[${ATTR_GEAR}]`);
-  if (button === null) return;
-  if (actionMenuOpenFor(button)) closeActionMenu();
-  (button.closest(`.${CLASS}__tip-wrap`) ?? button).remove();
-}

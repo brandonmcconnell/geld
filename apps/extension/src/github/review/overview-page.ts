@@ -148,7 +148,7 @@ let checksPressedAt = Number.NEGATIVE_INFINITY;
 let checksOpenedHere = false;
 
 /**
- * Opens the checks list while the digest folds the top card's mini statuses, so the CI row can show GitHub's list as on
+ * Opens the checks list while the digest folds the top card's mini statuses, so the CI row can mirror GitHub's rows as on
  * the classic page. Escape anywhere closes GitHub's overlay, so it is opened again whenever it is gone, at most once per
  * `CHECKS_PRESS_GAP_MS`. Answers whether it pressed.
  */
