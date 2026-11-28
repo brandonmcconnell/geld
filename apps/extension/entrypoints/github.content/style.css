@@ -9430,6 +9430,52 @@ a.geld-review__rerun:hover {
   flex-direction: column-reverse;
 }
 
+/*
+ * The Overview's commit rows on the conversation rows' grid: glyph under the header's (GitHub insets the entry 16px),
+ * picture at 24px, the subject at 50px on one ellipsized line, 28px rows with no extra room between pushes, the SHA and
+ * Geld's time column at the edge.
+ */
+.geld-review__qv [data-testid='timeline-item']:has(> [data-testid='timeline-commit-group']) {
+  margin: 0 !important;
+}
+
+.geld-review__qv [data-testid='timeline-commit-row'] {
+  grid-template-columns: 16px 20px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  min-height: 28px;
+  padding: 4px 0 !important;
+}
+
+.geld-review__qv [data-testid='timeline-commit-row'] > [class*='Details'] {
+  flex-wrap: nowrap !important;
+  min-width: 0;
+  margin-left: -2px;
+  overflow: hidden;
+}
+
+.geld-review__qv [data-testid='timeline-commit-row'] > [class*='Details'] > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* GitHub's own "· 3d ago", once Geld's time column at the row's end says it, as on the conversation. */
+.geld-review__qv [data-testid='timeline-commit-row']:has(.geld-review__commit-time) > [class*='Details'] > [class*='Timestamp'] {
+  display: none !important;
+}
+
+.geld-review__qv [data-testid='timeline-commit-row'] > [class*='Actions'] button {
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 0 !important;
+}
+
+.geld-review__qv [data-testid='timeline-commit-group'] summary {
+  min-height: 28px;
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
 /* ---- an open row wears its comment's header --------------------------------- */
 
 .geld-review__head-slot {
