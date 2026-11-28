@@ -32704,7 +32704,13 @@ function isMacroscopeAgentComment(body) {
   return /\bPosted via Macroscope\s*[\u2014\u2013-]/i.test(body.replace(/<[^>]+>/g, ""));
 }
 function findingSeverity(body) {
-  const opening = body.replace(/<!--[\s\S]*?-->/g, "").split("\n").map((line) => line.trim()).filter((line) => line !== "").slice(0, 2).join("\n");
+  const lines2 = body.replace(/<!--[\s\S]*?-->/g, "").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const read = severityIn(lines2.slice(0, 2).join("\n"));
+  if (read !== null) return read;
+  return AUTHOR_BADGE.test(lines2[0] ?? "") ? severityIn(lines2.slice(1, 3).join("\n")) : null;
+}
+var AUTHOR_BADGE = /^(?:<sup>)?\s*\[?\*\*[^*\n]+\*\*\]?(?:\([^)\s]*\))?[\s\p{Extended_Pictographic}\uFE0F]*(?:<\/sup>)?$/u;
+function severityIn(opening) {
   const level = (word) => {
     const lower = word.toLowerCase();
     if (/^(?:critical|high|major|important|p0|p1)$/.test(lower)) return "high";

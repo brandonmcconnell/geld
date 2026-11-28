@@ -631,11 +631,12 @@ export function isMacroscopeAgentComment(body: string): boolean {
 }
 
 /**
- * How a finding grades itself, read from its opening (the first two lines, HTML comments off), as Geld's three
- * levels; null for a finding that does not. Surveyed on public pull requests, Nov 2026: each bot has its own scale,
- * and the top of it (and anything named "High") is `high`.
+ * How a finding grades itself, read from its opening (the first two lines, HTML comments off, else the two after a
+ * leading badge naming its author), as Geld's three levels; null for a finding that does not. Surveyed on public pull
+ * requests, Nov 2026: each bot has its own scale, and the top of it (and anything named "High") is `high`.
  *
- * - Words: "**High Severity**" (Bugbot, Capy), "Severity: HIGH" (Cursor's Agentic Security Review), a bold level
+ * - Words: "**High Severity**" (Bugbot, Capy), "Severity: HIGH" (Cursor's Agentic Security Review), "**Severity:
+ *   medium**" and "**Severity:** low" (Augment, the second under its Deep Code Review Agent's badge), a bold level
  *   alone or before "·" ("🟠 **High**" Macroscope, "**🟡 Medium · …**" Sourcery, "**<img> Major** · …" CodeRabbit),
  *   an image or shields badge labelled by level ("![high]" Gemini, "![MAJOR]" Entelligence, "badge/High-…" Qodo).
  *   Critical, High and Major are high; Medium and Minor medium; Low, Trivial and Nit low.
@@ -645,13 +646,21 @@ export function isMacroscopeAgentComment(body: string): boolean {
  *   "🟠 高" Sourcery), 🟡 medium, 🟢 low; 🛑 high (Amazon Q's defects).
  */
 export function findingSeverity(body: string): FindingSeverity | null {
-  const opening = body
+  const lines = body
     .replace(/<!--[\s\S]*?-->/g, '')
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .slice(0, 2)
-    .join('\n');
+    .filter((line) => line !== '');
+  const read = severityIn(lines.slice(0, 2).join('\n'));
+  if (read !== null) return read;
+  // Augment's Deep Code Review Agent leads with a badge naming it, its grade a line further down ("**Severity:** low").
+  return AUTHOR_BADGE.test(lines[0] ?? '') ? severityIn(lines.slice(1, 3).join('\n')) : null;
+}
+
+/** A line that is only a bold name, linked or not, in a `<sup>` or not, with an emoji after it: raw, or as the page reads it. */
+const AUTHOR_BADGE = /^(?:<sup>)?\s*\[?\*\*[^*\n]+\*\*\]?(?:\([^)\s]*\))?[\s\p{Extended_Pictographic}\uFE0F]*(?:<\/sup>)?$/u;
+
+function severityIn(opening: string): FindingSeverity | null {
   const level = (word: string): FindingSeverity | null => {
     const lower = word.toLowerCase();
     if (/^(?:critical|high|major|important|p0|p1)$/.test(lower)) return 'high';

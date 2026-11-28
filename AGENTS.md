@@ -283,6 +283,7 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   A review's "N suggestions posted" is the count, its "No suggestions at this time" is clean, and a number in the summary ("fixes 2 bugs") is never a count.
   Its Deep Code Review Agent, under the same login from late Nov 2026, writes "Review completed with N suggestions." under a `<sup>` badge naming the agent, read the same way (0 is clean): unread, 16 of 52 reviews on 40 public pull requests counted nothing and, the bot being conversational, were no review at all.
   Each finding is a thread graded "**Severity: medium**", which `findingSeverity` already reads.
+  The Deep Code Review Agent's threads lead with its badge and grade the finding on the line after it ("**Severity:** low"), out of the two lines `findingSeverity` reads, so where those name no grade it reads the two past a leading line that is only a bold name (linked, in a `<sup>`, an emoji after it: `AUTHOR_BADGE`).
   It leaves no reaction on a trigger comment and answers with a new review a minute or two later, so it keeps the 45-minute rule.
   Its config file and its refusal wording are not known yet, so neither is registered.
   **Macroscope's review is its Correctness Check and its threads** (re-surveyed on ~110 public pull requests with its docs, Nov 2026): `checkNames` is "Macroscope - Correctness Check" alone, `neutral` with "N issues identified" (`neutralConclusion: 'findings'`, the count read from the words by `checkFindingCount` until threads say), `success` with "No issues identified".

@@ -9,6 +9,12 @@ const CLEAN_REVIEW = 'Review completed. No suggestions at this time.\n\nComment 
 // Its Deep Code Review Agent (IronbellyOrg/IronClaude#931, Nov 2026): a badge naming the agent, then the count.
 const DEEP_REVIEW = (count: string): string =>
   `<sup>[**Deep Code Review Agent**](https://cosmos.augmentcode.com/session?agentId=01M8HYB7S4RB0JA59CC836183M)🐛</sup>\n\nReview completed with ${count}.\n\n<sub>Reviewed commit: \`ee57a87\`</sub>\n\n<!-- cosmos-review-status:v1 {"specialist":"deep","status":"reviewed","unresolved_count":1} -->`;
+// A Deep Code Review Agent thread (IronbellyOrg/IronClaude#931): its badge, the finding, then its grade.
+const DEEP_FINDING =
+  "<sup>[**Deep Code Review Agent**](https://cosmos.augmentcode.com/session?agentId=01M8HYB7S4RB0JA59CC836183M)🐛</sup>\n\nCould we clarify this one-at-a-time rule's scope? As written, it conflicts with section 5.\n\n**Severity:** low\n\n---\n\n<sub>🤖 Was this useful? React with 👍 or 👎 </sub>";
+// The same thread as the page reads it (`blockText`): the badge's link is its bold words, the `<sup>` gone.
+const DEEP_FINDING_ON_PAGE =
+  "**Deep Code Review Agent**🐛\nCould we clarify this one-at-a-time rule's scope? As written, it conflicts with section 5.\n**Severity:** low\n🤖 Was this useful? React with 👍 or 👎";
 const FINDING = '**Severity: medium**\n\nThe retry counter is never reset, so a second request starts with the first one\'s attempts spent.\n\n<sub>Fix This in Augment</sub>';
 
 describe('Augment Code', () => {
@@ -50,5 +56,15 @@ describe('Augment Code', () => {
 
   it('grades a finding by its severity line', () => {
     expect(findingSeverity(FINDING)).toBe('medium');
+  });
+
+  it('grades a Deep Code Review Agent finding past the badge that leads it, raw and as the page reads it', () => {
+    expect(findingSeverity(DEEP_FINDING)).toBe('low');
+    expect(findingSeverity(DEEP_FINDING_ON_PAGE)).toBe('low');
+    expect(findingSeverity(DEEP_FINDING.replace('**Severity:** low', '**Severity:** medium'))).toBe('medium');
+  });
+
+  it('reads no grade past a badge when the finding states none', () => {
+    expect(findingSeverity(DEEP_FINDING.replace('**Severity:** low', 'Worth a look.'))).toBeNull();
   });
 });
