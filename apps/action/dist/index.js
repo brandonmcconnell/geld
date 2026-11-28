@@ -1391,7 +1391,14 @@ function checkJobName(name) {
 }
 function distinctCheckNames(names) {
   const jobs = names.map(checkJobName);
-  return new Map(names.map((name, index) => [name, jobs.filter((job) => job.toLowerCase() === jobs[index]?.toLowerCase()).length > 1 ? name : jobs[index] ?? name]));
+  const counts = /* @__PURE__ */ new Map();
+  for (const job of jobs) counts.set(job.toLowerCase(), (counts.get(job.toLowerCase()) ?? 0) + 1);
+  return new Map(
+    names.map((name, index) => {
+      const job = jobs[index] ?? name;
+      return [name, (counts.get(job.toLowerCase()) ?? 0) > 1 ? name : job];
+    })
+  );
 }
 function checkNameMatches(pattern, name) {
   const regexp = patternOf(pattern);

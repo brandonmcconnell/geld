@@ -136,3 +136,16 @@ describe('previews the reader names by their check', () => {
     ]);
   });
 });
+
+describe('reader checks at scale', () => {
+  it('names a wide matrix of matched checks in linear time', () => {
+    const rules = checkRulesOf(['Matrix: *test*', 'Matrix previews: *test*']);
+    const checks = Array.from({ length: 3000 }, (_, index) => ({ name: `${index % 2 === 0 ? 'CI' : 'Nightly'} / test ${Math.floor(index / 2)} (pull_request)`, status: 'completed', conclusion: 'success', detailsUrl: `https://example.com/${index}` }));
+    const started = performance.now();
+    const reports = reportsFromChecks(checks, rules);
+    const previews = previewsFromChecks(checks, checkRulesOf(['Matrix previews: *test*']));
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(new Set(reports.map((entry) => entry.project)).size).toBe(3000);
+    expect(new Set(previews.map((entry) => entry.project)).size).toBe(3000);
+  });
+});

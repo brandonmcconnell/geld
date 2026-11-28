@@ -470,13 +470,20 @@ export function previewsFromChecks(checks: readonly CheckForPreview[], rules: re
     const host = hostOf(url).toLowerCase();
     return host === gitHubHost.toLowerCase() || host === 'github.com' || host.endsWith('.github.com') || host.endsWith('githubusercontent.com');
   };
+  const groups = new Map<CheckRule, string[]>();
+  for (const { check, rule } of matched) {
+    const names = groups.get(rule);
+    if (names === undefined) groups.set(rule, [check.name]);
+    else names.push(check.name);
+  }
+  const labels = new Map([...groups].filter(([, names]) => names.length > 1).map(([rule, names]) => [rule, distinctCheckNames(names)]));
   return matched.map(({ check, rule }) => {
-    const names = matched.filter((entry) => entry.rule === rule).map((entry) => entry.check.name);
+    const names = labels.get(rule);
     const details = check.detailsUrl ?? null;
     const away = details !== null && !onGitHub(details);
     return {
       host: CHECK_PREVIEW_HOST,
-      project: names.length > 1 ? `${rule.label} · ${distinctCheckNames(names).get(check.name) ?? check.name}` : rule.label,
+      project: names === undefined ? rule.label : `${rule.label} · ${names.get(check.name) ?? check.name}`,
       status: checkPreviewStatus(check),
       url: away ? details : null,
       inspectUrl: away ? null : details,

@@ -622,10 +622,17 @@ export function reportsFromChecks(checks: readonly CheckForReport[], rules: read
     return report === null ? [] : [{ report, check }];
   });
   // A reader's rule with a `*` can match several checks: each is a report of its own, told apart by its name.
-  const sharing = (id: string): readonly string[] => (id.startsWith('custom:') ? reports.filter((entry) => entry.report.reporter === id).map((entry) => entry.check.name) : []);
+  const groups = new Map<string, string[]>();
+  for (const { report, check } of reports) {
+    if (!report.reporter.startsWith('custom:')) continue;
+    const names = groups.get(report.reporter);
+    if (names === undefined) groups.set(report.reporter, [check.name]);
+    else names.push(check.name);
+  }
+  const labels = new Map([...groups].filter(([, names]) => names.length > 1).map(([id, names]) => [id, distinctCheckNames(names)]));
   return reports.map(({ report, check }) => {
-    const names = sharing(report.reporter);
-    return names.length > 1 ? { ...report, project: distinctCheckNames(names).get(check.name) ?? check.name } : report;
+    const names = labels.get(report.reporter);
+    return names === undefined ? report : { ...report, project: names.get(check.name) ?? check.name };
   });
 }
 

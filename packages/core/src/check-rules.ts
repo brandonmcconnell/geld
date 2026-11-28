@@ -79,7 +79,14 @@ export function checkJobName(name: string): string {
  */
 export function distinctCheckNames(names: readonly string[]): ReadonlyMap<string, string> {
   const jobs = names.map(checkJobName);
-  return new Map(names.map((name, index) => [name, jobs.filter((job) => job.toLowerCase() === jobs[index]?.toLowerCase()).length > 1 ? name : (jobs[index] ?? name)]));
+  const counts = new Map<string, number>();
+  for (const job of jobs) counts.set(job.toLowerCase(), (counts.get(job.toLowerCase()) ?? 0) + 1);
+  return new Map(
+    names.map((name, index) => {
+      const job = jobs[index] ?? name;
+      return [name, (counts.get(job.toLowerCase()) ?? 0) > 1 ? name : job];
+    }),
+  );
 }
 
 export function checkNameMatches(pattern: string, name: string): boolean {
