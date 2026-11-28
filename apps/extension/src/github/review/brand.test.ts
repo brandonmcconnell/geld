@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import logomark from '../../../../../assets/brand/geld-logomark.svg?raw';
-import { DIGEST_EMBLEMS, emblemFit } from './brand';
+import logomarkWhite from '../../../../../assets/brand/geld-logomark-white.svg?raw';
+import { DIGEST_EMBLEMS, darkEmblemPath, emblemFit } from './brand';
 
 const whole = (n: number): boolean => Math.abs(n - Math.round(n)) < 1e-9;
 const pathOf = (svg: string): string => /<path d="([^"]+)"/.exec(svg)?.[1] ?? '';
@@ -59,5 +60,44 @@ describe('emblemFit', () => {
 
   it('treats a missing ratio as 1x', () => {
     expect(emblemFit(Number.NaN).art.ratio).toBe(1);
+  });
+});
+
+describe('dark cut', () => {
+  it('is the white logomark, every edge 0.2 grid units in', () => {
+    expect(darkEmblemPath(pathOf(logomark))).toBe(pathOf(logomarkWhite));
+  });
+
+  it('insets each digest drawing by 0.2 of its own band quarter', () => {
+    const start = (ratio: number): string => {
+      const art = DIGEST_EMBLEMS.find((candidate) => candidate.ratio === ratio);
+      const path = art === undefined ? '' : darkEmblemPath(pathOf(art.svg));
+      return /^M[\d.]+ [\d.]+/.exec(path)?.[0] ?? '';
+    };
+    // Band 3, 4, 6 and 12: a quarter of the band is the logomark's grid unit, and the inset is 0.2 of that unit.
+    expect(start(1)).toBe('M17.85 0.15');
+    expect(start(1.5)).toBe('M23.8 0.2');
+    expect(start(2)).toBe('M34.7 0.3');
+    expect(start(4)).toBe('M69.4 0.6');
+  });
+
+  it('keeps every density inside its own box', () => {
+    for (const art of DIGEST_EMBLEMS) {
+      const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(art.svg);
+      const width = Number(box?.[1]);
+      const height = Number(box?.[2]);
+      const path = darkEmblemPath(pathOf(art.svg));
+      const start = /^M([\d.]+) ([\d.]+)/.exec(path);
+      const x = Number(start?.[1]);
+      const y = Number(start?.[2]);
+      expect(x).toBeGreaterThan(0);
+      expect(y).toBeGreaterThan(0);
+      expect(x).toBeLessThan(width);
+      expect(y).toBeLessThan(height);
+    }
+  });
+
+  it('refuses a path that does not close across its top band', () => {
+    expect(() => darkEmblemPath('M0 0H4V4H0V0Z')).toThrow(/top band/);
   });
 });
