@@ -2128,7 +2128,16 @@ function parseUnifiedDiff(diffText) {
   const files = [];
   let current = null;
   let inHunk = false;
+  const closeHunk = () => {
+    if (current === null || current.hunkOld.length === 0 && current.hunkNew.length === 0) return;
+    const kept = commonLines(current.hunkOld, current.hunkNew);
+    current.wsAdditions += current.hunkNew.length - kept;
+    current.wsDeletions += current.hunkOld.length - kept;
+    current.hunkOld = [];
+    current.hunkNew = [];
+  };
   const flush = () => {
+    closeHunk();
     if (current !== null) {
       const kinds = [];
       if (current.renamed && current.hunks === 0) kinds.push("renames");
@@ -2148,6 +2157,9 @@ function parseUnifiedDiff(diffText) {
         const kept = new Set(named(current.newSide));
         const removedImports = [...new Set(named(current.oldSide))].filter((specifier) => !kept.has(specifier));
         if (removedImports.length > 0) stats = { ...stats, removedImports };
+      }
+      if (!current.binary && (current.wsAdditions !== current.additions || current.wsDeletions !== current.deletions)) {
+        stats = { ...stats, ignoringWhitespace: { additions: current.wsAdditions, deletions: current.wsDeletions } };
       }
       files.push(stats);
     }
@@ -2177,13 +2189,18 @@ function parseUnifiedDiff(diffText) {
         commentAdded: [],
         commentRemoved: [],
         oldSide: canReadImports(path) ? [] : null,
-        newSide: canReadImports(path) ? [] : null
+        newSide: canReadImports(path) ? [] : null,
+        hunkOld: [],
+        hunkNew: [],
+        wsAdditions: 0,
+        wsDeletions: 0
       };
       inHunk = false;
       continue;
     }
     if (current === null) continue;
     if (line.startsWith("@@")) {
+      closeHunk();
       inHunk = true;
       current.hunks += 1;
       current.oldSide?.push([]);
@@ -2211,6 +2228,7 @@ function parseUnifiedDiff(diffText) {
       current.additions += 1;
       const text = line.slice(1);
       current.added.push(text.replace(WHITESPACE, ""));
+      current.hunkNew.push(text.replace(WHITESPACE, ""));
       current.newSide?.at(-1)?.push(text);
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.newState)) current.commentAdded.push(current.newLine);
       current.newLine += 1;
@@ -2218,11 +2236,15 @@ function parseUnifiedDiff(diffText) {
       current.deletions += 1;
       const text = line.slice(1);
       current.removed.push(text.replace(WHITESPACE, ""));
+      current.hunkOld.push(text.replace(WHITESPACE, ""));
       current.oldSide?.at(-1)?.push(text);
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.oldState)) current.commentRemoved.push(current.oldLine);
       current.oldLine += 1;
     } else if (line.startsWith(" ") || line === "") {
       const text = line.slice(1);
+      const stripped = text.replace(WHITESPACE, "");
+      current.hunkOld.push(stripped);
+      current.hunkNew.push(stripped);
       current.oldSide?.at(-1)?.push(text);
       current.newSide?.at(-1)?.push(text);
       if (current.syntax !== null) {
@@ -2236,15 +2258,47 @@ function parseUnifiedDiff(diffText) {
   flush();
   return files;
 }
-var MAX_COMMENT_LINES, HUNK_HEADER, WHITESPACE;
+function commonLines(old, next) {
+  let start = 0;
+  while (start < old.length && start < next.length && old[start] === next[start]) start += 1;
+  let end = 0;
+  while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+  const a = old.slice(start, old.length - end);
+  const b = next.slice(start, next.length - end);
+  if (a.length === 0 || b.length === 0) return start + end;
+  if (a.length * b.length > MAX_LCS_CELLS) {
+    const left = /* @__PURE__ */ new Map();
+    for (const line of a) left.set(line, (left.get(line) ?? 0) + 1);
+    let matched = 0;
+    for (const line of b) {
+      const count = left.get(line) ?? 0;
+      if (count === 0) continue;
+      left.set(line, count - 1);
+      matched += 1;
+    }
+    return start + end + matched;
+  }
+  let previous = new Uint32Array(b.length + 1);
+  let row = new Uint32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      row[j] = a[i - 1] === b[j - 1] ? (previous[j - 1] ?? 0) + 1 : Math.max(previous[j] ?? 0, row[j - 1] ?? 0);
+    }
+    [previous, row] = [row, previous];
+  }
+  return start + end + (previous[b.length] ?? 0);
+}
+var DIFF_PARSE_VERSION, MAX_COMMENT_LINES, HUNK_HEADER, WHITESPACE, MAX_LCS_CELLS;
 var init_diff_parse = __esm({
   "../../packages/core/src/diff-parse.ts"() {
     "use strict";
     init_comment_lines();
     init_file_flow();
+    DIFF_PARSE_VERSION = 2;
     MAX_COMMENT_LINES = 2e3;
     HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
     WHITESPACE = /\s+/g;
+    MAX_LCS_CELLS = 4e6;
   }
 });
 
@@ -12359,6 +12413,7 @@ __export(src_exports, {
   COUNT_PATTERN: () => COUNT_PATTERN,
   CUSTOM_GROUP_ID: () => CUSTOM_GROUP_ID,
   DEFAULT_SETTINGS: () => DEFAULT_SETTINGS,
+  DIFF_PARSE_VERSION: () => DIFF_PARSE_VERSION,
   DIGEST_VIEWS: () => DIGEST_VIEWS,
   EMPTY_REPO_CONFIG: () => EMPTY_REPO_CONFIG,
   EMPTY_TOTALS: () => EMPTY_TOTALS,
@@ -32476,6 +32531,22 @@ var REVIEW_BOTS = [
     triggers: ["@entelligence review"],
     configFiles: [],
     conversational: true
+  },
+  {
+    // Augment Code (augmentcode.com, `augmentcode[bot]`): a "PR Summary" comment that states no verdict, then a review
+    // whose body reads "Review completed. N suggestions posted." with each finding a thread graded "**Severity:
+    // medium**", or "No suggestions at this time." when it found nothing. Its Deep Code Review Agent, under the same
+    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one, as do the
+    // `auggie review` its docs lead with and `augmentcode review`; it posts no check run. Seen Nov 2026.
+    id: "augment",
+    title: "Augment Code",
+    appId: 1027498,
+    logins: ["augmentcode[bot]"],
+    checkNames: [],
+    triggers: ["augment review", "auggie review", "augmentcode review"],
+    firstSignMs: 10 * 6e4,
+    configFiles: [".augment/code_review_guidelines.yaml"],
+    conversational: true
   }
 ];
 var LOGIN_INDEX = /* @__PURE__ */ new Map();
@@ -32584,6 +32655,11 @@ function countShapedBy(botId, text, reviewBody) {
       const rows = text.split("\n").filter((line) => /\u25b9\s*\[?view\b/i.test(line));
       return rows.filter((line) => !/fix detected/i.test(line)).length;
     }
+    case "augment": {
+      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text) ?? /\breview completed with[^\S\n]+(\d+)[^\S\n]+suggestions?\b/i.exec(text);
+      if (posted?.[1] !== void 0) return Number.parseInt(posted[1], 10);
+      return /\bno suggestions at this time\b/i.test(text) ? 0 : null;
+    }
     case "entelligence": {
       if (!/review scorecard/i.test(text)) return null;
       const lines2 = text.split("\n");
@@ -32629,7 +32705,13 @@ function isMacroscopeAgentComment(body) {
   return /\bPosted via Macroscope\s*[\u2014\u2013-]/i.test(body.replace(/<[^>]+>/g, ""));
 }
 function findingSeverity(body) {
-  const opening = body.replace(/<!--[\s\S]*?-->/g, "").split("\n").map((line) => line.trim()).filter((line) => line !== "").slice(0, 2).join("\n");
+  const lines2 = body.replace(/<!--[\s\S]*?-->/g, "").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const read = severityIn(lines2.slice(0, 2).join("\n"));
+  if (read !== null) return read;
+  return AUTHOR_BADGE.test(lines2[0] ?? "") ? severityIn(lines2.slice(1, 3).join("\n")) : null;
+}
+var AUTHOR_BADGE = /^(?:<sup>)?\s*\[?\*\*[^*\n]+\*\*\]?(?:\([^)\s]*\))?[\s\p{Extended_Pictographic}\uFE0F]*(?:<\/sup>)?$/u;
+function severityIn(opening) {
   const level = (word) => {
     const lower = word.toLowerCase();
     if (/^(?:critical|high|major|important|p0|p1)$/.test(lower)) return "high";
@@ -32671,7 +32753,7 @@ function parseBotBody(body, botId, anchor2) {
   /(?<![#\w-])(\d+)[^\S\n]+(?:(?:potential|possible|new|actionable|likely|minor|major|critical|significant|remaining|open|existing)[^\S\n]+){0,2}(?:issue|finding|bug|problem)s?\b/i.exec(text);
   let count = countMatch?.[1] !== void 0 ? Number.parseInt(countMatch[1], 10) : null;
   const shaped = countShapedBy(botId, text, reviewBody);
-  if (botId === "coderabbit") count = shaped;
+  if (botId === "coderabbit" || botId === "augment") count = shaped;
   else if (shaped !== null) count = shaped;
   if (botId === "greptile" && count === null && /\bconfidence score\b/i.test(text)) {
     const plain = text.replace(/<[^>]+>/g, "");
@@ -32687,14 +32769,15 @@ function parseBotBody(body, botId, anchor2) {
   const needsHuman = /\bneeds? (?:a )?human (?:review(?:er)?|approval)\b/i.test(weighed.replace(/\b(?:not|no|never|without|doesn.t|does not|don.t|do not|didn.t|did not)\b(?!\s+(?:only|just|merely)\b)(?:\s+\w+){0,2}\s+needs? (?:a )?human (?:review(?:er)?|approval)\b/gi, ""));
   const readyToMerge = /\bready to merge\b/i.test(weighed) && !/\b(?:not|isn.t|aren.t|never|before|until|far from|nowhere near)\b(?:\s+\w+){0,3}\s+ready to merge\b/i.test(weighed) && // ...nor with a condition after it ("ready to merge after the failing check is fixed", "once …", "if …").
   !/\bready to merge\s+(?:after|once|when|if|provided|pending|following|as soon as|but|except|unless)\b/i.test(weighed);
-  const clean = botId === "coderabbit" ? (count === null || count === 0) && (/\bno actionable comments were generated\b/i.test(text) || count === 0 && shaped !== null) : !needsHuman && (count === null || count === 0) && (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) || /\bno actionable comments\b/i.test(text) || /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) || readyToMerge || approved || count === 0 && (score === null || botId === "greptile" || shaped !== null));
+  const clean = botId === "coderabbit" ? (count === null || count === 0) && (/\bno actionable comments were generated\b/i.test(text) || count === 0 && shaped !== null) : botId === "augment" ? count === 0 && shaped !== null : !needsHuman && (count === null || count === 0) && (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) || /\bno actionable comments\b/i.test(text) || /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) || readyToMerge || approved || count === 0 && (score === null || botId === "greptile" || shaped !== null));
   const affirmed = weighed.replace(/\b(?:no|not|without|zero|non-)(?:\s+\w+){0,3}[\s-]+(?:high severity|critical|blockers?|blocking|security (?:issues?|vulnerabilit(?:y|ies)|risks?))\b/gi, "");
   const severity = /\b(?:high severity|critical|blocker|security (?:issue|vulnerability|risk))\b/i.test(affirmed) ? "high" : /\bmedium(?: severity| risk)?\b/i.test(affirmed) ? "medium" : /\blow(?: severity| risk)?\b/i.test(affirmed) ? "low" : null;
   const changesRequested = /\b(?:verdict|assessment)\W{0,6}(?:request(?:s|ed)? changes|changes requested)\b/i.test(weighed);
   const coderabbit = botId === "coderabbit";
-  const verdict = coderabbit ? {} : needsHuman ? { verdict: "needs-human" } : changesRequested ? { verdict: "changes-requested" } : {};
+  const shapedOnly = coderabbit || botId === "augment";
+  const verdict = shapedOnly ? {} : needsHuman ? { verdict: "needs-human" } : changesRequested ? { verdict: "changes-requested" } : {};
   const unthreaded = coderabbit ? outsideDiffCount(text) + (reviewBody ? failedPreMergeCount(text) : 0) : 0;
-  return { count: Number.isFinite(count) ? count : null, score: !coderabbit && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...unthreaded > 0 ? { unthreaded } : {} };
+  return { count: Number.isFinite(count) ? count : null, score: !shapedOnly && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...unthreaded > 0 ? { unthreaded } : {} };
 }
 function refusalReason(body) {
   const untagged = body.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?(?:h[1-6]|p|div|br|li|ul|ol|details|summary|blockquote)\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, "");

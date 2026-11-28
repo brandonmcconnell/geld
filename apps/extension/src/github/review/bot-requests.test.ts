@@ -48,6 +48,14 @@ describe('botRequestStates', () => {
     expect(botRequestStates(input({ comments, bots: [record('bugbot', 'cursor[bot]', 'running')], now: T0 + REQUEST_ACK_SLOW_MS + 1 })).get('bugbot')).toEqual({ kind: 'unanswered', reason: 'silent' });
   });
 
+  it('gives a bot that answers late, with no reaction or check, its own longer window', () => {
+    // Augment's review lands 2.5 to 8.5 minutes after `augment review`; at 60 s it read "no response" on every run.
+    const comments = [trigger(T0, 'augment review')];
+    const bots = [record('augment', 'augmentcode[bot]', 'running')];
+    expect(botRequestStates(input({ comments, bots, now: T0 + 5 * 60_000 })).get('augment')).toEqual({ kind: 'starting', until: T0 + 10 * 60_000 });
+    expect(botRequestStates(input({ comments, bots, now: T0 + 10 * 60_000 + 1 })).get('augment')).toEqual({ kind: 'unanswered', reason: 'silent' });
+  });
+
   it('leaves an old request alone once the verdicts have settled it, outside the visit that asked', () => {
     const states = botRequestStates(input({ comments: [trigger(T0, 'bugbot run')], bots: [record('bugbot', 'cursor[bot]', 'clean')], now: T0 + 10 * 60_000 }));
     expect(states.has('bugbot')).toBe(false);

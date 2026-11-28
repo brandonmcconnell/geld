@@ -61,6 +61,12 @@ export interface ReviewBot {
    */
   readonly acknowledges?: 'reaction';
   /**
+   * How long a request may wait for the bot's first sign (a comment, an edit, its check) when it does not react, where
+   * the 60 s every such bot gets is too short: Augment's first word is its review, 2.5 to 8.5 minutes after `augment
+   * review` on 12 public pull requests (Nov 2026), and until then the request read "no response".
+   */
+  readonly firstSignMs?: number;
+  /**
    * The bot resolves its own threads once a later push fixes them (Macroscope edits in "No longer relevant as of
    * <sha>" and resolves), and its docs count a thread outstanding until then: an open thread is a current finding
    * whatever run posted it, so neither a new run, nor a summary, nor a reply sets the open threads aside.
@@ -316,6 +322,22 @@ export const REVIEW_BOTS: readonly ReviewBot[] = [
     configFiles: [],
     conversational: true,
   },
+  {
+    // Augment Code (augmentcode.com, `augmentcode[bot]`): a "PR Summary" comment that states no verdict, then a review
+    // whose body reads "Review completed. N suggestions posted." with each finding a thread graded "**Severity:
+    // medium**", or "No suggestions at this time." when it found nothing. Its Deep Code Review Agent, under the same
+    // login since late Nov 2026, writes "Review completed with N suggestions." `augment review` runs one, as do the
+    // `auggie review` its docs lead with and `augmentcode review`; it posts no check run. Seen Nov 2026.
+    id: 'augment',
+    title: 'Augment Code',
+    appId: 1027498,
+    logins: ['augmentcode[bot]'],
+    checkNames: [],
+    triggers: ['augment review', 'auggie review', 'augmentcode review'],
+    firstSignMs: 10 * 60_000,
+    configFiles: ['.augment/code_review_guidelines.yaml'],
+    conversational: true,
+  },
 ];
 
 const LOGIN_INDEX = new Map<string, ReviewBot>();
@@ -421,6 +443,9 @@ export function isReviewShaped(parsed: ParsedBotBody): boolean {
  *   on the rows since fixed.
  * - Entelligence: the "**Issues found:**" list under its scorecard; a
  *   scorecard with no such list found nothing.
+ * - Augment: "Review completed. N suggestions posted." or, from its Deep Code
+ *   Review Agent, "Review completed with N suggestions."; "No suggestions at
+ *   this time." is 0.
  * - CodeRabbit: "Actionable comments posted: N" counts its inline comments
  *   only; "Outside diff range comments (N)" and failed pre-merge checks are
  *   findings on top (a review can hold nothing else, geld#94); a review with
@@ -542,6 +567,11 @@ function countShapedBy(botId: string, text: string, reviewBody: boolean): number
       const rows = text.split('\n').filter((line) => /\u25b9\s*\[?view\b/i.test(line));
       return rows.filter((line) => !/fix detected/i.test(line)).length;
     }
+    case 'augment': {
+      const posted = /\b(\d+)[^\S\n]+suggestions?[^\S\n]+posted\b/i.exec(text) ?? /\breview completed with[^\S\n]+(\d+)[^\S\n]+suggestions?\b/i.exec(text);
+      if (posted?.[1] !== undefined) return Number.parseInt(posted[1], 10);
+      return /\bno suggestions at this time\b/i.test(text) ? 0 : null;
+    }
     case 'entelligence': {
       if (!/review scorecard/i.test(text)) return null;
       const lines = text.split('\n');
@@ -608,11 +638,12 @@ export function isMacroscopeAgentComment(body: string): boolean {
 }
 
 /**
- * How a finding grades itself, read from its opening (the first two lines, HTML comments off), as Geld's three
- * levels; null for a finding that does not. Surveyed on public pull requests, Nov 2026: each bot has its own scale,
- * and the top of it (and anything named "High") is `high`.
+ * How a finding grades itself, read from its opening (the first two lines, HTML comments off, else the two after a
+ * leading badge naming its author), as Geld's three levels; null for a finding that does not. Surveyed on public pull
+ * requests, Nov 2026: each bot has its own scale, and the top of it (and anything named "High") is `high`.
  *
- * - Words: "**High Severity**" (Bugbot, Capy), "Severity: HIGH" (Cursor's Agentic Security Review), a bold level
+ * - Words: "**High Severity**" (Bugbot, Capy), "Severity: HIGH" (Cursor's Agentic Security Review), "**Severity:
+ *   medium**" and "**Severity:** low" (Augment, the second under its Deep Code Review Agent's badge), a bold level
  *   alone or before "·" ("🟠 **High**" Macroscope, "**🟡 Medium · …**" Sourcery, "**<img> Major** · …" CodeRabbit),
  *   an image or shields badge labelled by level ("![high]" Gemini, "![MAJOR]" Entelligence, "badge/High-…" Qodo).
  *   Critical, High and Major are high; Medium and Minor medium; Low, Trivial and Nit low.
@@ -622,13 +653,21 @@ export function isMacroscopeAgentComment(body: string): boolean {
  *   "🟠 高" Sourcery), 🟡 medium, 🟢 low; 🛑 high (Amazon Q's defects).
  */
 export function findingSeverity(body: string): FindingSeverity | null {
-  const opening = body
+  const lines = body
     .replace(/<!--[\s\S]*?-->/g, '')
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .slice(0, 2)
-    .join('\n');
+    .filter((line) => line !== '');
+  const read = severityIn(lines.slice(0, 2).join('\n'));
+  if (read !== null) return read;
+  // Augment's Deep Code Review Agent leads with a badge naming it, its grade a line further down ("**Severity:** low").
+  return AUTHOR_BADGE.test(lines[0] ?? '') ? severityIn(lines.slice(1, 3).join('\n')) : null;
+}
+
+/** A line that is only a bold name, linked or not, in a `<sup>` or not, with an emoji after it: raw, or as the page reads it. */
+const AUTHOR_BADGE = /^(?:<sup>)?\s*\[?\*\*[^*\n]+\*\*\]?(?:\([^)\s]*\))?[\s\p{Extended_Pictographic}\uFE0F]*(?:<\/sup>)?$/u;
+
+function severityIn(opening: string): FindingSeverity | null {
   const level = (word: string): FindingSeverity | null => {
     const lower = word.toLowerCase();
     if (/^(?:critical|high|major|important|p0|p1)$/.test(lower)) return 'high';
@@ -696,7 +735,8 @@ export function parseBotBody(body: string, botId: string, anchor?: string): Pars
   let count = countMatch?.[1] !== undefined ? Number.parseInt(countMatch[1], 10) : null;
   const shaped = countShapedBy(botId, text, reviewBody);
   // CodeRabbit counts only in its review's shape: "0 issues remain" in a chat reply is no count of its.
-  if (botId === 'coderabbit') count = shaped;
+  // Augment counts suggestions in its review alone: its PR Summary describes the change ("fixes 2 bugs").
+  if (botId === 'coderabbit' || botId === 'augment') count = shaped;
   else if (shaped !== null) count = shaped;
   // Greptile's summary (the one headed "Confidence Score: N/5") lists what it found under a "Findings" heading, one
   // bold title per finding ("1. **Review cards lack test coverage** ▶" raw, "**Review cards lack test coverage** ▶"
@@ -746,18 +786,21 @@ export function parseBotBody(body: string, botId: string, anchor?: string): Pars
     // ...nor with a condition after it ("ready to merge after the failing check is fixed", "once …", "if …").
     !/\bready to merge\s+(?:after|once|when|if|provided|pending|following|as soon as|but|except|unless)\b/i.test(weighed);
   // CodeRabbit's chat answers in anyone's words ("The fix is correct. No issues found."): only its review's own clean
-  // word, or a review that counts none, is clean.
+  // word, or a review that counts none, is clean. Augment's PR Summary describes the change in the author's terms ("adds
+  // a fallback for reports with no issues"): only a review that counts none is clean.
   const clean =
     botId === 'coderabbit'
       ? (count === null || count === 0) && (/\bno actionable comments were generated\b/i.test(text) || (count === 0 && shaped !== null))
-      : !needsHuman &&
-        (count === null || count === 0) &&
-        (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) ||
-          /\bno actionable comments\b/i.test(text) ||
-          /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) ||
-          readyToMerge ||
-          approved ||
-          (count === 0 && (score === null || botId === 'greptile' || shaped !== null)));
+      : botId === 'augment'
+        ? count === 0 && shaped !== null
+        : !needsHuman &&
+          (count === null || count === 0) &&
+          (/\bno(?: (?:new|further|additional|other|remaining|potential|actionable|significant|blocking|logic|open))* (?:issues|bugs|findings|problems|defects|errors)\b/i.test(text) ||
+            /\bno actionable comments\b/i.test(text) ||
+            /\b(?:looks good|lgtm|all clean|no bugs found|nothing blocking|they look great|all reported issues were addressed)\b/i.test(text) ||
+            readyToMerge ||
+            approved ||
+            (count === 0 && (score === null || botId === 'greptile' || shaped !== null)));
   // A severity word under a negation is not a severity: "no established behavioral blocker", "no critical issues",
   // "without security risk". The denied phrase goes before the words are weighed.
   const affirmed = weighed.replace(/\b(?:no|not|without|zero|non-)(?:\s+\w+){0,3}[\s-]+(?:high severity|critical|blockers?|blocking|security (?:issues?|vulnerabilit(?:y|ies)|risks?))\b/gi, '');
@@ -769,11 +812,13 @@ export function parseBotBody(body: string, botId: string, anchor?: string): Pars
         ? 'low'
         : null;
   const changesRequested = /\b(?:verdict|assessment)\W{0,6}(?:request(?:s|ed)? changes|changes requested)\b/i.test(weighed);
-  // CodeRabbit scores nothing and states no verdict in words: a "5/5" or "Verdict: …" from it is chat.
+  // CodeRabbit and Augment score nothing and state no verdict in words: a "5/5" or "Verdict: …" from them is chat, or
+  // Augment's summary of the change.
   const coderabbit = botId === 'coderabbit';
-  const verdict = coderabbit ? {} : needsHuman ? ({ verdict: 'needs-human' } as const) : changesRequested ? ({ verdict: 'changes-requested' } as const) : {};
+  const shapedOnly = coderabbit || botId === 'augment';
+  const verdict = shapedOnly ? {} : needsHuman ? ({ verdict: 'needs-human' } as const) : changesRequested ? ({ verdict: 'changes-requested' } as const) : {};
   const unthreaded = coderabbit ? outsideDiffCount(text) + (reviewBody ? failedPreMergeCount(text) : 0) : 0;
-  return { count: Number.isFinite(count) ? count : null, score: !coderabbit && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...(unthreaded > 0 ? { unthreaded } : {}) };
+  return { count: Number.isFinite(count) ? count : null, score: !shapedOnly && Number.isFinite(score) ? score : null, clean, severity, ...verdict, ...(unthreaded > 0 ? { unthreaded } : {}) };
 }
 
 export interface RawCheckRun {
