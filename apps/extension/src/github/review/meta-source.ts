@@ -135,7 +135,9 @@ export function withLiveRuns(payload: readonly GeldPrMeta['bots'][number][], cra
     return bot;
   });
   const known = new Set(payload.map((bot) => bot.id));
-  return [...out, ...crawled.filter((bot) => (bot.verdict === 'running' || bot.verdict === 'unknown') && !known.has(bot.id))];
+  // A reader's own bot (`custom:`, from Extra review bots or Review bot checks) is one the Action may not be told of: its every verdict is the page's.
+  const joins = (bot: GeldPrMeta['bots'][number]): boolean => bot.verdict === 'running' || bot.verdict === 'unknown' || bot.id.startsWith('custom:');
+  return [...out, ...crawled.filter((bot) => joins(bot) && !known.has(bot.id))];
 }
 
 /** Combine a (possibly stale or truncated) payload with what the timeline currently shows. */
