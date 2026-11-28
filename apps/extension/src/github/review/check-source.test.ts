@@ -69,6 +69,13 @@ describe('crawlCheckRuns on the commit status partial', () => {
     expect(checks[1]).toMatchObject({ name: 'Greptile', status: 'in_progress', conclusion: null, description: 'In progress — Reviewing' });
   });
 
+  it('keeps two checks that share a name, and skips the same row read twice', () => {
+    const rows = PARTIAL.replace('Greptile', 'Cursor Bugbot');
+    const parsed = new DOMParser().parseFromString(`${rows}${rows}`, 'text/html');
+    const checks = crawlCheckRuns(parsed, sha);
+    expect(checks.map((check) => check.detailsUrl?.replace(/^.*\/runs\//, ''))).toEqual(['51234?check_suite_focus=true', '51235?check_suite_focus=true']);
+  });
+
   it('reads the App\'s picture and the colour behind it, and leaves both out for a row with none', () => {
     const parsed = new DOMParser().parseFromString(PARTIAL, 'text/html');
     const checks = crawlCheckRuns(parsed, sha);
