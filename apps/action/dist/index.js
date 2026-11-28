@@ -32545,7 +32545,7 @@ var REVIEW_BOTS = [
     checkNames: [],
     triggers: ["augment review", "auggie review", "augmentcode review"],
     firstSignMs: 10 * 6e4,
-    configFiles: [],
+    configFiles: [".augment/code_review_guidelines.yaml"],
     conversational: true
   }
 ];

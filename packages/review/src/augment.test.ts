@@ -34,6 +34,11 @@ describe('Augment Code', () => {
     expect(botById('augment')?.triggers[0]).toBe('augment review');
   });
 
+  it('is configured in a repository by its review guidelines file', () => {
+    // docs.augmentcode.com/codereview: rules by glob with a severity each, `file_paths_to_ignore`.
+    expect(botById('augment')?.configFiles).toEqual(['.augment/code_review_guidelines.yaml']);
+  });
+
   it('wears its App\'s mark, not the bot account\'s', () => {
     // GET /apps/augmentcode is App 1027498; 185243770 is the `augmentcode[bot]` user, which /in/ serves as a placeholder.
     const bot = botByLogin('augmentcode[bot]');

@@ -335,7 +335,7 @@ export const REVIEW_BOTS: readonly ReviewBot[] = [
     checkNames: [],
     triggers: ['augment review', 'auggie review', 'augmentcode review'],
     firstSignMs: 10 * 60_000,
-    configFiles: [],
+    configFiles: ['.augment/code_review_guidelines.yaml'],
     conversational: true,
   },
 ];
