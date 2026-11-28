@@ -28,6 +28,8 @@
  * last reading in place and is retried on the next clock.
  */
 
+import type { CheckRule } from '@geld/core';
+import { checkRuleFor } from '@geld/core';
 import type { RawCheckRun } from '@geld/review';
 import { botByCheckName } from '@geld/review';
 import { crawlCheckRuns } from './crawler';
@@ -76,8 +78,9 @@ async function fetchChecks(subject: CheckSubject, headSha: string, reading: Read
   }
 }
 
-function botCheckRunning(checks: readonly RawCheckRun[]): boolean {
-  return checks.some((check) => check.status !== 'completed' && botByCheckName(check.name) !== null);
+/** A review bot's check, or one the reader named (`readerChecks`), still running: its end is worth reading soon. */
+function watchedCheckRunning(checks: readonly RawCheckRun[], readerChecks: readonly CheckRule[]): boolean {
+  return checks.some((check) => check.status !== 'completed' && (botByCheckName(check.name) !== null || checkRuleFor(readerChecks, check.name) !== null));
 }
 
 /**
@@ -90,7 +93,7 @@ function botCheckRunning(checks: readonly RawCheckRun[]): boolean {
  * Reports row) and arms the clock for the next read (`nextCheckRefresh`) now
  * that `fetchedAt` has moved.
  */
-export function headChecks(subject: CheckSubject, headSha: string, fingerprint: string, onChange: () => void): readonly RawCheckRun[] {
+export function headChecks(subject: CheckSubject, headSha: string, fingerprint: string, onChange: () => void, readerChecks: readonly CheckRule[] = []): readonly RawCheckRun[] {
   if (headSha === '') return [];
   const key = keyOf(subject, headSha);
   let reading = readings.get(key);
@@ -98,7 +101,7 @@ export function headChecks(subject: CheckSubject, headSha: string, fingerprint: 
     reading = { checks: [], fetchedAt: 0, fingerprint, pending: null, failed: false };
     readings.set(key, reading);
   }
-  const refreshAfter = botCheckRunning(reading.checks) ? REFRESH_RUNNING_MS : REFRESH_SETTLED_MS;
+  const refreshAfter = watchedCheckRunning(reading.checks, readerChecks) ? REFRESH_RUNNING_MS : REFRESH_SETTLED_MS;
   const age = Date.now() - reading.fetchedAt;
   const due = reading.fetchedAt === 0 || age >= refreshAfter || (reading.fingerprint !== fingerprint && age >= 2_000);
   if (reading.pending === null && due) {
@@ -120,10 +123,10 @@ export function headChecks(subject: CheckSubject, headSha: string, fingerprint: 
  * computed from the old one would already be past, and a pass every tick
  * until the response came).
  */
-export function nextCheckRefresh(subject: CheckSubject, headSha: string): number | null {
+export function nextCheckRefresh(subject: CheckSubject, headSha: string, readerChecks: readonly CheckRule[] = []): number | null {
   const reading = readings.get(keyOf(subject, headSha));
   if (reading === undefined || reading.fetchedAt === 0 || reading.pending !== null) return null;
-  return reading.fetchedAt + (botCheckRunning(reading.checks) ? REFRESH_RUNNING_MS : REFRESH_SETTLED_MS);
+  return reading.fetchedAt + (watchedCheckRunning(reading.checks, readerChecks) ? REFRESH_RUNNING_MS : REFRESH_SETTLED_MS);
 }
 
 /**

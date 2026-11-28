@@ -11,7 +11,7 @@
 
 import type { DigestView } from '@geld/core';
 import type { BotVerdictRecord, CommentLane, DiffLine, DiffRow, GeldPrMeta, Preview, RawCheckRun, Report, ReportPart, ReviewItem } from '@geld/review';
-import { botAppAvatar, botById, previewHostById, reportsHealth } from '@geld/review';
+import { botAppAvatar, botById, CHECK_PREVIEW_HOST, previewHostById, reportsHealth } from '@geld/review';
 import type { AgentNote } from './agent-notes';
 import type { Deployment, DeploymentEntry, DeploymentState, PreviewLinks } from './deployments';
 import { deploymentHref, deploymentMark, environmentLabel } from './deployments';
@@ -2963,8 +2963,9 @@ function previewLine(entry: Preview, model: PanelModel, handlers: PanelHandlers 
   // The host's own words for why there is nothing to open ("X is not a member of the team"), truncating before the links.
   if (entry.reason !== undefined) mainChildren.push(createElement('span', { class: `${PANEL_CLASS}__deploy-reason`, title: entry.reason }, [entry.reason]));
   const key = previewSubKey(entry);
-  const open = handlers !== null && model.openSubKey === key;
-  const toggle = handlers === null ? null : (): void => handlers.onToggleSub(key);
+  // A preview read from a check has no comment to open: its links are all it has, as a round's lines.
+  const toggle = handlers === null || entry.host === CHECK_PREVIEW_HOST ? null : (): void => handlers.onToggleSub(key);
+  const open = toggle !== null && model.openSubKey === key;
   const main =
     toggle === null
       ? createElement('span', { class: `${PANEL_CLASS}__main ${PANEL_CLASS}__main--entry ${PANEL_CLASS}__main--static` }, mainChildren)

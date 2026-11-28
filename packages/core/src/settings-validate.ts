@@ -6,6 +6,7 @@ import { globToRegExp } from './glob';
 import type { GeldSettings } from './settings';
 import { COMPACT_TIMELINE_MODES, REPO_CONFIG_MODES, isCompactTimelineMode, isRepoConfigMode, normalizeHost, normalizeSettings, isReviewGrouping, isSuggestedFixMode, REVIEW_GROUPINGS, SUGGESTED_FIX_MODES, CODING_AGENT_IDS, isCodingAgentId } from './settings';
 import { authorRuleProblem } from './pr-authors';
+import { checkRuleProblem } from './check-rules';
 import { TEST_PATTERN_GROUP_IDS, isTestPatternGroupId } from './test-patterns';
 import { parseTestSyntax } from './test-outline';
 
@@ -304,6 +305,9 @@ export function collectSettingsIssues(value: unknown, path = 'settings', catalog
   checkStringList(issues, `${path}.hiddenAuthors`, value.hiddenAuthors, authorRuleProblem);
   checkStringList(issues, `${path}.testSyntaxes`, value.testSyntaxes, testSyntaxProblem);
   checkStringList(issues, `${path}.reviewBots`, value.reviewBots, authorRuleProblem);
+  checkStringList(issues, `${path}.reviewBotChecks`, value.reviewBotChecks, (line) => checkRuleProblem(line, 'login'));
+  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, (line) => checkRuleProblem(line, 'title'));
+  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, (line) => checkRuleProblem(line, 'title'));
   checkStringList(issues, `${path}.enterpriseHosts`, value.enterpriseHosts, hostProblem);
   return issues;
 }

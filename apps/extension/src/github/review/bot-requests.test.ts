@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { checkRulesOf } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
 import type { BotRequestClick, BotRequestInput } from './bot-requests';
 import { ACK_GRACE_MS } from '@geld/review';
@@ -57,6 +58,15 @@ describe('botRequestStates', () => {
     const check: RawCheckRun = { name: 'Cursor Bugbot', status: 'in_progress', conclusion: null, sha: 'abc' };
     const states = botRequestStates(input({ comments: [trigger(T0, 'bugbot run')], checks: [check], bots: [record('bugbot', 'cursor[bot]', 'running')], now: T0 + 90_000 }));
     expect(states.has('bugbot')).toBe(false);
+  });
+
+  it('reads a check the reader named for a bot as that bot taking the request', () => {
+    const asked = [trigger(T0, '@my-reviewer review')];
+    const bots = [record('custom:my-reviewer[bot]', 'my-reviewer[bot]', 'running')];
+    const check: RawCheckRun = { name: 'Internal code review', status: 'in_progress', conclusion: null, sha: 'abc' };
+    const base = { comments: asked, checks: [check], bots, extraLogins: ['my-reviewer[bot]'], now: T0 + 90_000 };
+    expect(botRequestStates(input(base)).get('custom:my-reviewer[bot]')).toEqual({ kind: 'unanswered', reason: 'silent' });
+    expect(botRequestStates(input({ ...base, botChecks: checkRulesOf(['my-reviewer[bot]: Internal code review']) })).has('custom:my-reviewer[bot]')).toBe(false);
   });
 
   it('reads the Geld workflow\u2019s answer to a /geld run command, not the bot\u2019s', () => {

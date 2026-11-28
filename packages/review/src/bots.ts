@@ -10,6 +10,8 @@
  * is read by Codex but written for every agent, so it says nothing.
  */
 
+import type { CheckRule } from '@geld/core';
+import { checkRuleFor } from '@geld/core';
 import type { BotVerdict, UnthreadedRecord } from './model';
 import { fnv1aHex } from './model';
 import type { CommentReaction } from './cluster';
@@ -334,6 +336,32 @@ export function botByLogin(login: string): ReviewBot | null {
 export function botByCheckName(name: string): ReviewBot | null {
   const lower = name.toLowerCase();
   return REVIEW_BOTS.find((bot) => bot.checkNames.some((check) => lower.includes(check.toLowerCase())) && !(bot.notCheckNames ?? []).some((check) => lower.includes(check.toLowerCase()))) ?? null;
+}
+
+/** The bot a check is the review of, as `verdictsFrom` reads it. */
+export interface CheckBot extends Pick<ReviewBot, 'id' | 'neutralConclusion' | 'resolvesThreads'> {
+  readonly login: string;
+}
+
+/**
+ * Whose review a check is: the bot the reader named it for (`reviewBotChecks`, which may name a registry bot's login
+ * for a check the registry does not know), else the registry's.
+ */
+export function botForCheck(name: string, rules: readonly CheckRule[] = []): CheckBot | null {
+  const rule = checkRuleFor(rules, name);
+  if (rule !== null) {
+    const known = botByLogin(rule.label);
+    return known === null ? { id: `custom:${rule.label.toLowerCase()}`, login: rule.label } : { ...known, login: rule.label };
+  }
+  const bot = botByCheckName(name);
+  return bot === null ? null : { ...bot, login: bot.logins[0] ?? bot.id };
+}
+
+/** The reader's extra review bots with the bots their check rules name: a login with a check is a review bot. */
+export function withCheckLogins(extraLogins: readonly string[], rules: readonly CheckRule[]): readonly string[] {
+  const out = [...extraLogins];
+  for (const rule of rules) if (!out.some((login) => login.toLowerCase() === rule.label.toLowerCase())) out.push(rule.label);
+  return out;
 }
 
 /**
@@ -1356,16 +1384,20 @@ export interface VerdictOptions {
    * bot's silence in threads is then evidence (`postedThreads`); with this unset it is not, whatever `partial` says.
    */
   readonly complete?: boolean;
+  /** Checks the reader named as bots' reviews (`reviewBotChecks`), read as the registry's are; their logins are review bots. */
+  readonly botChecks?: readonly CheckRule[];
 }
 
 export function verdictsFrom(
   checks: readonly RawCheckRun[],
   comments: readonly BotComment[],
   headSha: string,
-  extraLogins: readonly string[] = [],
+  readerLogins: readonly string[] = [],
   now: number = Date.now(),
   options: VerdictOptions = {},
 ): readonly DerivedBotVerdict[] {
+  const checkRules = options.botChecks ?? [];
+  const extraLogins = withCheckLogins(readerLogins, checkRules);
   const byId = new Map<string, DerivedBotVerdict>();
   /**
    * What each bot's check alone said, for a run its comments have not spoken about. `findings` is a neutral
@@ -1397,9 +1429,9 @@ export function verdictsFrom(
     existing.verdict === 'failed' && existing.reason !== undefined && checkSkipped.get(existing.id) === existing.reason && !checkCurrent.has(existing.id) ? UNKNOWN_SHA : existing.reviewedSha;
 
   for (const check of checks) {
-    const bot = botByCheckName(check.name);
+    const bot = botForCheck(check.name, checkRules);
     if (bot === null) continue;
-    const login = bot.logins[0] ?? bot.id;
+    const login = bot.login;
     const running = check.status !== 'completed';
     // Greptile fails its check on a score under the repository's bar ("Base review: Confidence 3/5 — below your required
     // 5/5"): that is the review's word on the code, findings, not a run that broke.
@@ -1850,7 +1882,7 @@ export function verdictsFrom(
   for (const check of checks) {
     if (check.startedAt === undefined || check.status !== 'completed') continue;
     const started = Date.parse(check.startedAt);
-    const bot = botByCheckName(check.name);
+    const bot = botForCheck(check.name, checkRules);
     if (bot === null || Number.isNaN(started)) continue;
     const existing = byId.get(bot.id);
     if (existing === undefined) continue;

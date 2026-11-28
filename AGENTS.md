@@ -203,6 +203,13 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   a bot never asks itself) or the bot's own "Starting…" line puts the bot at `running` until it speaks — a new summary comment, review threads, or its check run's conclusion — and after `STATUS_LINE_STALE_MS` (45 min) of silence with no check to go by the run reads `failed`.
   **A run nobody asked for in the thread** (the repository's CI, the bot's own site) posts nothing until it is done: its check run is the only sign, so a bot whose check is `in_progress`/`queued` on the head is `running` whatever its earlier comments say (they are the run before;
   the chip keeps the latest summary to open).
+  **A check the reader names for a bot is read as the registry's are** (`reviewBotChecks`, Experiments, `login: check name` per line, `check-rules.ts` in core, `botForCheck`, `VerdictOptions.botChecks`, geld#749).
+  A private or internal bot reviewed from CI had no pill on its first run (nothing of its own on the page yet) and kept its last finding through a rerun, while its check ran under CI checks.
+  Named, its check is the bot's like Bugbot's: running while it runs, `runJudged` from its conclusion once the grace ends with nothing posted since its start, and the bot's own words over it as before.
+  A login with a check is a review bot whether or not `reviewBots` lists it (`withCheckLogins`), and a registry bot's login there takes a check the registry does not know.
+  A key of its own, not `login: check` lines in `reviewBots`: older versions validate those entries as bare logins and would read a synced gist as corrupted.
+  Names are matched whole, case-insensitively, `*` for any run, and an Actions job by its own name too (`checkNameMatches`: "Review / Internal code review (pull_request)" on the page, "Internal code review" through the API).
+  The same rules feed the request state (a named check starting is the bot taking the request) and the checks partial's 20 s clock, and the Action's `extra-bots` takes `login: check` entries.
   The merge box draws a running check with Primer's spinner, not an octicon — `crawlCheckRuns` reads the state from the row's leading visual (spinner = in progress), never from the first `svg.octicon` in the row, which for a running check is its ⋯ menu.
   **The merge box is not the only reading of the checks** (`check-source.ts`): GitHub's React merge box renders the check rows only once the reader expands the section, and a merged or closed pull request has no merge box, so a bot that ran from CI and posted nothing read "Not run" over its green check (mintlify/server#9377, Bugbot).
   `headChecks` fetches the commit's status partial — `/{owner}/{repo}/commit/{head}/status-details?popover=true`, what the commit list's status popover loads, same origin with the session cookie (private repositories work;
@@ -1870,6 +1877,9 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   The row's own glyph is Octicon `browser`, where a preview opens (the `rocket`, GitHub's mark for deployments, is the Deployments row's), then "N archived previews from earlier pushes" behind a heading.
   A push's row (batch grouping) has room for one summary pill — the hosts' marks overlapping and "N previews" — and shows the named pills in a strip once open.
   A failed preview shows in its glyph and does not tint the row.
+  **A preview the reader names by its check** (`previewChecks`, `name: check name`, `previewsFromChecks`, host `check`) is building while the check runs and its conclusion after.
+  Its Details link is the preview when it leads off GitHub (a commit status's target) and the run to inspect when it is GitHub's (an Actions job), and its line has no comment to open, so it is static.
+  A rule whose `*` matches several checks gives each its own preview, named with the check's job.
   Pills wear the same state glyphs as the CI breakdown and the per-preview lines (`PREVIEW_GLYPH`: check, x, Primer's spinner, skip);
   a skipped deployment's pill is faded with a `not-allowed` cursor and is not a link (its line keeps Inspect).
   `ICON_IN_PROGRESS` is Primer's Spinner markup and needs `fill: none !important` — GitHub's `.octicon { fill: currentColor }` otherwise fills its track into a dot.
@@ -1912,6 +1922,8 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   a pill or the chevron opens the row to one line per report, and a line opens its comment in place as a one-bubble chat (`renderReportsList` → `renderCommentChat`), so the failing tests and their logs are right there.
   A pill click goes through `onOpenReport`, not `onOpenAnchor`, so it lands in this row and not in the round that also holds the comment.
   **Check reporters** (`CHECK_REPORTERS`, `readCheckReport`, `reportsFromChecks`) are services that report through a commit status or check run instead of a comment.
+  **The reader can name more** (`reportChecks`, `name: check name`, read before the registry): reporter `custom:<name>`, the state from the conclusion, the check's words as the headline (else Running, Passed, Failed or Neutral), a skipped or cancelled run left out.
+  Any check counts, an Actions job included, since the reader chose it, and a `*` matching several checks gives each its own report under its job's name.
   A *commit status* links to the service's site and is known by that host (and, for a shared pages host, its path).
   A GitHub App's *check run* links, in the React merge box, to GitHub's own checks tab (`/pull/N/checks?check_run_id=…`;
   the external Details link is only on that tab), so it is known by the App's own name for it (`checkNames`: "Socket Security: …", `codecov/patch`), read only behind such a link, or by its words when no name is stable (code scanning: "…in code changed by this pull request");
