@@ -137,7 +137,7 @@ function rowOf(run: CrawledCheckRun, layout: RowLayout): HTMLElement {
       ? createElement('span', { class: `${CLASS}__picture ${CLASS}__picture--none`, 'aria-hidden': 'true' })
       : createElement('img', { class: `${CLASS}__picture`, src: run.avatarUrl, alt: '', width: '20', height: '20', decoding: 'async' });
   if (run.avatarBackground !== undefined) picture.style.backgroundColor = run.avatarBackground;
-  const name = run.detailsUrl === undefined ? createElement('span', { class: `${CLASS}__name` }, [run.name]) : createElement('a', { class: `${CLASS}__name`, href: run.detailsUrl }, [run.name]);
+  const name = run.detailsUrl === undefined ? createElement('span', { class: `${CLASS}__name` }, [run.name]) : createElement('a', { class: `${CLASS}__name`, href: run.detailsUrl, [ATTR_FOCUS]: `checks-name:${run.name}` }, [run.name]);
   const words = wordsOf(run);
   const text = createElement('span', { class: `${CLASS}__text` }, words === null ? [name] : [name, words]);
   const row = createElement('li', { class: `${CLASS}__row`, 'aria-label': checkRowLabel(run.name, checkWords(run)) }, [state, picture, text]);
