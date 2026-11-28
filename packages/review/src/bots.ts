@@ -323,7 +323,7 @@ export const REVIEW_BOTS: readonly ReviewBot[] = [
     // run. Seen Nov 2026.
     id: 'augment',
     title: 'Augment Code',
-    appId: 185243770,
+    appId: 1027498,
     logins: ['augmentcode[bot]'],
     checkNames: [],
     triggers: ['augment review'],

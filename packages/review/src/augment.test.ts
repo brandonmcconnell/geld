@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botByLogin, botByTrigger, findingSeverity, isReviewShaped, isTriggerComment, parseBotBody } from './bots';
+import { botAppAvatar, botByLogin, botByTrigger, findingSeverity, isReviewShaped, isTriggerComment, parseBotBody } from './bots';
 
 // Shapes as Augment Code posts them (Nov 2026): a summary comment, a review body and one thread per finding.
 const SUMMARY =
@@ -13,6 +13,12 @@ describe('Augment Code', () => {
     expect(botByLogin('augmentcode[bot]')?.id).toBe('augment');
     expect(botByTrigger('augment review')?.id).toBe('augment');
     expect(isTriggerComment('augment review')).toBe(true);
+  });
+
+  it('wears its App\'s mark, not the bot account\'s', () => {
+    // GET /apps/augmentcode is App 1027498; 185243770 is the `augmentcode[bot]` user, which /in/ serves as a placeholder.
+    const bot = botByLogin('augmentcode[bot]');
+    expect(bot === null ? null : botAppAvatar(bot, 32)).toBe('https://avatars.githubusercontent.com/in/1027498?s=32&v=4');
   });
 
   it('counts the suggestions its review posted', () => {
