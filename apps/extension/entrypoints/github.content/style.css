@@ -3199,8 +3199,8 @@ html[data-geld-top-card] [class*='CondensedForYouContainer'] > template:first-ch
 }
 
 /*
- * GitHub's checks overlay under the top card stays open while the digest folds the card's mini statuses, its list lent
- * to the CI row: the empty overlay, and the list for the moment before it is lent (after Escape reopens it), never show.
+ * GitHub's checks overlay under the top card stays open while the digest folds the card's mini statuses, its rows
+ * mirrored by the CI row: the overlay itself never shows.
  */
 html[data-geld-top-card='folded'] [class*='OverlayPortalRoot']:has([role='group'][aria-label='Checks']),
 html[data-geld-top-card='folded'] div[role='group'][aria-label='Checks'] {
@@ -5003,13 +5003,6 @@ html [data-geld-person-fold-part][data-geld-person-fold-part] {
 .geld-review__rows--status + .geld-review__timeline,
 .geld-review__rows--status + .geld-review__rows > .geld-review__row:first-child {
   border-top: 0;
-}
-
-/* GitHub's expanded checks draw their own top rule; the slot's is enough. */
-.geld-review__slot[data-kind='checks'] [class*='expandableContent'],
-.geld-review__slot[data-kind='checks'] [class*='checksContainer'],
-.geld-review__slot[data-kind='checks'] [class*='expandableWrapper'] {
-  border-top: 0 !important;
 }
 
 .geld-review__rows--status .geld-review__row--status {
@@ -6902,18 +6895,6 @@ html[data-geld-timeline='compact'] .TimelineItem-break {
   padding: 0;
 }
 
-/* The section's own header ("Some checks were not successful", the ring, the chevron) repeats the row: hidden when
- * the whole section is in the slot. GitHub's class names changed shape in Oct 2026 (`MergeBoxSectionHeader-module__
- * wrapper--x` became `wrapper__x wrapperCanExpand__y`), so the header is known by its Collapse/Expand button. */
-.geld-review__slot[data-kind='checks'] [class*='MergeBoxSectionHeader-module__wrapper'],
-.geld-review__slot[data-kind='checks'] section[aria-label='Checks'] > :has(> button[aria-label$='checks' i]) {
-  display: none !important;
-}
-
-.geld-review__slot[data-kind='checks'] [class*='expandableWrapper'] {
-  visibility: visible !important;
-}
-
 /* GitHub's tooltips are labels placed once in the top layer: one left behind by a scroll took the click meant for the control under it. */
 .geld-review [data-component='Tooltip'][popover] {
   pointer-events: none !important;
@@ -6922,31 +6903,6 @@ html[data-geld-timeline='compact'] .TimelineItem-break {
 .geld-review__gear-slot {
   display: inline-flex;
   align-items: center;
-}
-
-/* Grouped by status, each group's heading is a 28px button; with no grouping the "12 checks" heading is a bare 20px
- * line, so it sat 4px higher and the list 8px higher than in the other mode, and switching modes shifted the list.
- * The bare heading takes the button's box, its text centred, so both modes start at the same lines. */
-.geld-review__slot[data-kind='checks'] [class*='totalChecksCountText'] {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-}
-
-/* The checks gear is worn by the row's gear slot. Changing its mode makes GitHub re-create the group header, gear
- * and tooltip included, inside the list; that copy is on its way to the slot on the next pass (`wearGear`) and is
- * never painted here, so the list does not jump while it waits. The merge box outside compact mode is untouched. */
-.geld-review__slot[data-kind='checks'] button[data-action='open_checks_settings'],
-.geld-review__slot[data-kind='checks'] button[data-action='open_checks_settings'] + [data-component='Tooltip'] {
-  display: none !important;
-}
-
-/* GitHub's gear brings its own right margin from the check list; here it fills the 28px column like the ⋯ above it. */
-.geld-review__gear-slot > button {
-  width: 28px !important;
-  height: 28px !important;
-  margin: 0 !important;
-  color: var(--geld-review-muted) !important;
 }
 
 /* Check counts wear their state glyphs. */

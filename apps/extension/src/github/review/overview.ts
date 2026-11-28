@@ -99,12 +99,12 @@ import { quietClick } from './quiet-click';
 import { fitChips, stopFittingChips } from './fit-chips';
 import { stopWatchingBrandScale, stopWatchingBrandSelection } from './brand';
 import { applyHold, holdRow, readerScrolled, releaseHold, watchPanelForHold } from './hold';
-import { adoptReplacement, ATTR_TELEPORTED, closestAtHome, compareHome, dropOrphanedLoans, forgetLoan, onRestore, restoreAll, teleportInto, wornPiecesOf } from './teleport';
+import { adoptReplacement, ATTR_TELEPORTED, closestAtHome, compareHome, dropOrphanedLoans, onRestore, restoreAll, teleportInto, wornPiecesOf } from './teleport';
 import { rememberTopCard, setTopCard } from './top-card';
 import { closeOverviewChecks, isOverviewPage, OVERVIEW_FOR_YOU, OVERVIEW_ITEM, openCollapsedThreads, openOverviewChecks, openResolvedComments, overviewChecksList, overviewCommentsControls, overviewCommentsFiltered, overviewCommentsSection, showAllOverviewComments } from './overview-page';
 import { pageFetch } from '../page-fetch';
 import { closeFlow, flowFiles, openFlowDialog } from './flow';
-import { ATTR_CHECK_LIST, checkListStale, placeCheckListGear, removeCheckListGear, renderCheckList } from './check-list';
+import { ATTR_CHECK_LIST, checkListStale, placeCheckListGear, renderCheckList } from './check-list';
 import { actionMenuOpenIn, closeActionMenu } from '../ui/action-menu';
 import type { ChatFile } from '@geld/review';
 import type { ChatPageContext } from './chat-sidebar';
@@ -1277,9 +1277,9 @@ function mergeBox(): HTMLElement | null {
   return box instanceof HTMLElement ? box : null;
 }
 
-/** The checks section, remembered once found: quick view moves it out of the merge box, and the counts must keep reading from it. */
+/** The checks section, remembered once found: asked for several times a pass, and found by its words. */
 let checksSectionEl: HTMLElement | null = null;
-/** Where that section came from — the merge box — so its text can be read while the section is away. */
+/** Where that section stands — the merge box — whose text the counts read. */
 let mergeHomeEl: HTMLElement | null = null;
 /** The digest folds the Overview's top card this pass, so the checks list under it is the CI row's to show. */
 let overviewChecksInDigest = false;
@@ -1360,7 +1360,7 @@ const AWAITING_APPROVAL = /\b(\d+) workflows? awaiting approval/i;
  * (first-time contributors by default, every outside contributor on every
  * pull request under the strictest policy). The button itself is the test,
  * never who the contributor is. Looked for in the merge box and in the
- * checks section wherever quick view has put it.
+ * checks section.
  */
 function approveWorkflowsButton(): HTMLButtonElement | HTMLInputElement | null {
   const section = checksSection();
@@ -1385,8 +1385,7 @@ function workflowApprovalLabel(button: HTMLElement): string {
   return 'Workflows awaiting approval';
 }
 
-/** Merge box text plus the checks section's, wherever quick view has put it. */
-/** The checks section's text with its loaned content included, so counts read the same open or closed. */
+/** The checks section's text, with anything of it on loan elsewhere included. */
 function checksSectionText(): string | null {
   const section = checksSection();
   if (section === null) return null;
@@ -2291,31 +2290,28 @@ function previewsOn(crawled: Crawled, meta: GeldPrMeta): readonly Preview[] {
   });
 }
 
-/** GitHub's checks-settings gear (and its tooltip) move from the check list into the CI row itself. */
-function wearGear(root: HTMLElement): void {
-  const target = root.querySelector<HTMLElement>(`[${ATTR_GEAR_SLOT}]`);
+const EXPAND_CHECKS_GAP_MS = 2000;
+let checksExpandedAt = 0;
+
+/**
+ * React draws GitHub's check rows only while its list is expanded, and the CI row mirrors those rows (the Required
+ * marks and a running check's start are on them alone). Expanded once per visit, and again whenever it closes while
+ * folded out of sight, where the reader cannot have closed it.
+ */
+function expandLiveChecks(): void {
   const section = checksSection();
-  if (target === null || section === null) return;
-  // GitHub renders the list (and its gear) only once expanded; expand it once, folded or not.
-  if (visit.checksExpanded === false) {
-    const expand = section.querySelector<HTMLElement>('button[aria-label="Expand checks"], button[aria-expanded="false"][aria-label*="checks" i]');
-    if (expand !== null) quietClick(expand);
+  if (section === null) return;
+  const expand = section.querySelector<HTMLElement>('button[aria-label="Expand checks"], button[aria-expanded="false"][aria-label*="checks" i]');
+  if (expand === null) {
     visit.checksExpanded = true;
-  }
-  const find = (scope: Element): HTMLElement | null => scope.querySelector<HTMLElement>('button[data-action="open_checks_settings"]');
-  const fresh = find(section) ?? wornPiecesOf(section).map(find).find((gear) => gear !== null) ?? null;
-  const worn = target.querySelector<HTMLElement>('button[data-action="open_checks_settings"]');
-  // Regrouping re-creates the group header, gear included: the one we hold is React's discard. Let it go, take the new one.
-  if (worn !== null && fresh !== null && fresh !== worn) {
-    for (const stale of [...target.children]) if (stale instanceof HTMLElement) forgetLoan(stale);
-    target.replaceChildren();
-  } else if (worn !== null) {
     return;
   }
-  if (fresh === null) return;
-  const tooltip = fresh.nextElementSibling;
-  const nodes = tooltip instanceof HTMLElement && tooltip.matches('[data-component="Tooltip"]') ? [fresh, tooltip] : [fresh];
-  teleportInto(target, nodes);
+  if (visit.checksExpanded && !isFoldedNode(section)) return;
+  const now = Date.now();
+  if (now - checksExpandedAt < EXPAND_CHECKS_GAP_MS) return;
+  checksExpandedAt = now;
+  quietClick(expand);
+  visit.checksExpanded = true;
 }
 
 /** What the crawl read of each top-level comment, for the pinned strip at the top of a thread's chat. */
@@ -3429,18 +3425,8 @@ function pageChecks(headSha: string): readonly CrawledCheckRun[] {
 /** What an open row shows in its slot: the item's thread(s), a fold's nodes, or the merge box's checks. */
 function quickViewFor(key: string, meta: GeldPrMeta, groups: readonly FoldGroup[]): readonly HTMLElement[] {
   // The Reviews and Previews rows render their own lists; the panel itself stands in for "something to show".
-  if (key === REVIEWS_KEY || key === PREVIEWS_KEY || key === DEPLOYMENTS_KEY || key === REPORTS_KEY || key === BOTS_KEY || key === AGENT_NOTES_KEY || key.startsWith('batch:')) return [document.documentElement];
-  if (key === CHECKS_KEY) {
-    const section = checksSection();
-    // With no checks section (a merged or closed pull request, the Overview before its list) the row lists the head's checks itself.
-    if (section === null) return [document.documentElement];
-    // The React merge box: GitHub renders the check list only once expanded, and its section header repeats what
-    // the row says, so the expandable content is shown alone. Matched on the bare name: GitHub's CSS-module classes
-    // went from `MergeBoxExpandable-module__expandableWrapper--x` to `expandableWrapper__x` in Oct 2026, and with
-    // the old hook the whole section came into the slot, header and all.
-    const content = section.querySelector<HTMLElement>('[class*="expandableWrapper"]');
-    return [content ?? section];
-  }
+  // The CI row draws its own list too, mirrored from GitHub's, which stays home (see `renderCheckList`).
+  if (key === REVIEWS_KEY || key === PREVIEWS_KEY || key === DEPLOYMENTS_KEY || key === REPORTS_KEY || key === BOTS_KEY || key === AGENT_NOTES_KEY || key === CHECKS_KEY || key.startsWith('batch:')) return [document.documentElement];
   if (key.startsWith('fold:')) return groups.find((group) => foldKey(group.key) === key)?.nodes ?? [];
   const item = meta.items.find((entry) => itemKey(entry.id) === key);
   return item === undefined ? [] : itemNodes(item);
@@ -3488,12 +3474,9 @@ function completePath(path: string, hash: string | null, meta: GeldPrMeta): stri
 function slotNeedsRender(slot: HTMLElement, headSha: string): boolean {
   if (slot.childElementCount === 0) return true;
   if (slot.parentElement?.getAttribute(ATTR_SLOT) === CHECKS_KEY) {
-    const own = slot.querySelector(`[${ATTR_CHECK_LIST}]`) !== null;
-    const section = checksSection() !== null;
-    // GitHub's checks list is back (the Overview's overlay, reopened after Escape closed it): it takes the stand-in's place.
-    // And the other way: GitHub's list went (the Overview's top card shows again, a merge in place), so the stand-in takes over.
-    if (own === section) return true;
-    if (own && !actionMenuOpenIn(slot) && checkListStale(slot, pageChecks(headSha))) return true;
+    if (slot.querySelector(`[${ATTR_CHECK_LIST}]`) === null) return true;
+    // GitHub's list re-rendered (a status poll, a check finishing): the mirror follows once no menu of its is open.
+    if (!actionMenuOpenIn(slot) && checkListStale(slot, pageChecks(headSha))) return true;
   }
   if ([...slot.querySelectorAll<HTMLElement>('.geld-review__qv, .geld-review__chat-body')].some((view) => view.childElementCount === 0)) return true;
   return [...slot.querySelectorAll<HTMLElement>('.geld-review__chat')].some(chatNeedsRedress);
@@ -4699,8 +4682,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
           }
         }
       } else if (visit.openKey === CHECKS_KEY) {
-        if (checksSection() === null) renderCheckList(mounted.slot, pageChecks(meta.headSha), reapplySoon);
-        else renderQuickView(mounted.slot, nodes);
+        renderCheckList(mounted.slot, pageChecks(meta.headSha), reapplySoon);
       } else if (visit.openKey.startsWith(foldKey('closure:'))) {
         // The comment left with the change, as a one-comment chat without a byline: the row above is its header
         // (who, when, GitHub's ⋯), as with any other single comment; the event itself is that row.
@@ -4739,11 +4721,8 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
     phase('dress', () => {
       wearControls(mounted.root, panelHandlers);
       const gearSlot = mounted.root.querySelector<HTMLElement>(`[${ATTR_GEAR_SLOT}]`);
-      if (gearSlot !== null) {
-        if (checksSection() === null) placeCheckListGear(gearSlot, reapplySoon);
-        else removeCheckListGear(gearSlot);
-      }
-      wearGear(mounted.root);
+      if (gearSlot !== null) placeCheckListGear(gearSlot, reapplySoon);
+      expandLiveChecks();
       // Spinners rendered into the slot after the mount (preview lines, a round's CI glyph) join the same phase.
       syncSpinners(mounted.root);
       // The bots' and reports' pills give way to the room the row has (names first, then details).

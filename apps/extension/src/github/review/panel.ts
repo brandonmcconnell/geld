@@ -755,9 +755,10 @@ function focusKeyOf(root: Element | null): string | null {
   return active.closest(`[${ATTR_FOCUS}]`)?.getAttribute(ATTR_FOCUS) ?? null;
 }
 
-function restoreFocus(root: Element, key: string | null): void {
+/** Focus the element with focus key `key` in `root`. Keys carry check names and links, so they are compared, never put in a selector. */
+export function restoreFocus(root: Element, key: string | null): void {
   if (key === null) return;
-  const target = root.querySelector<HTMLElement>(`[${ATTR_FOCUS}="${key}"]`);
+  const target = [...root.querySelectorAll<HTMLElement>(`[${ATTR_FOCUS}]`)].find((node) => node.getAttribute(ATTR_FOCUS) === key);
   target?.focus({ preventScroll: true });
 }
 
@@ -3901,8 +3902,8 @@ function livePanel(): HTMLElement | null {
 }
 
 /**
- * GitHub's tooltips are top-layer popovers placed once, when they open: inside the panel (a check's "More actions",
- * shown when Escape hands focus back to its ⋯) a scroll left one standing over another control.
+ * GitHub's tooltips are top-layer popovers placed once, when they open: inside the panel (a loaned comment's
+ * controls) a scroll left one standing over another control.
  */
 function closeTooltipsIn(panel: HTMLElement): void {
   try {
@@ -3940,15 +3941,6 @@ function watchPresses(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) release();
   }, { signal });
-  // GitHub's checks list keeps focus on its rows: once focus is anywhere in the list (Escape hands it back to a ⋯),
-  // a press that focuses another ⋯ has the list move focus to that ⋯'s row and scroll to it, the button slides
-  // from under the pointer and no menu opens (GitHub's own page does the same). Pressed without taking focus, the
-  // button's click opens its menu, which takes focus itself.
-  document.addEventListener('mousedown', (event) => {
-    if (event.button !== 0 || !(event.target instanceof Element)) return;
-    const button = event.target.closest('button');
-    if (button !== null && button.closest(`[${ATTR_SLOT}="${CHECKS_KEY}"] li`) !== null) event.preventDefault();
-  }, { capture: true, signal });
   document.addEventListener('scroll', () => {
     const panel = livePanel();
     if (panel !== null) closeTooltipsIn(panel);
