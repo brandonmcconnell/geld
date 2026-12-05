@@ -89,7 +89,8 @@ export class DiffCache {
     const entry = this.map[key];
     if (entry === undefined) return null;
     if (isLatest(key) && Date.now() - entry.at > LATEST_MAX_AGE_MS) return null;
-    return entry.files;
+    if (entry.parse === DIFF_PARSE_VERSION) return entry.files;
+    return entry.files.map(({ importLines, importChange, needsImportContext, ...counts }) => counts);
   }
 
   /** Whether an entry can be shown without a background refresh (SHA-keyed entries can, once parsed as now). */
@@ -108,7 +109,13 @@ export class DiffCache {
   set(key: string, files: readonly FileStats[]): void {
     if (files.length > MAX_FILES_PER_ENTRY) return;
     this.settle();
-    const entry: CachedDiff = { files, at: Date.now(), parse: DIFF_PARSE_VERSION };
+    // Persist line facts only. A page that needs a reverse patch can ask the background for it again.
+    const counts = files.map((file) => {
+      if (!file.importContext) return file;
+      const { importContext, ...facts } = file;
+      return facts;
+    });
+    const entry: CachedDiff = { files: counts, at: Date.now(), parse: DIFF_PARSE_VERSION };
     // Visible to this tab at once...
     this.map = writeEntry(this.map, key, entry);
     // ...and stored shortly, together with whatever else lands meanwhile.

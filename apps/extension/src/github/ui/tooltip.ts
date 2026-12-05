@@ -80,7 +80,7 @@ function render(breakdown: StatsBreakdown): void {
   const element = ensureTooltip();
   const hiddenRows = breakdown.categories.map((entry) => row(entry.category.title, entry.totals));
   if (breakdown.lines.additions + breakdown.lines.deletions > 0) {
-    hiddenRows.push(row('Comments', { files: 0, additions: breakdown.lines.additions, deletions: breakdown.lines.deletions }));
+    hiddenRows.push(row(breakdown.lines.hasImports ? 'Collapsed lines' : 'Comments', { files: 0, additions: breakdown.lines.additions, deletions: breakdown.lines.deletions }));
   }
   if (breakdown.filtered.files > 0) hiddenRows.push(row('Filtered by GitHub', breakdown.filtered));
   // Nothing set aside: still say what would have been ("Tests · 0 files").

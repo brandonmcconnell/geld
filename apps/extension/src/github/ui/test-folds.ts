@@ -62,7 +62,7 @@ interface Found {
  * halves, so its keys are made here from those numbers: a context cell is both lines in unified view and its own
  * half's line in split view. The classic view's anchors (`id`, on the number cells) say the side truthfully.
  */
-function rowLines(row: HTMLTableRowElement, anchor: string): readonly Found[] {
+export function rowLines(row: HTMLTableRowElement, anchor: string): readonly Found[] {
   const found: Found[] = [];
   const reactCells = [...row.querySelectorAll('[data-diff-line-key]')].filter((cell) => !isHunk(cell) && cell.querySelector(CODE) !== null);
   if (reactCells.length > 0) {

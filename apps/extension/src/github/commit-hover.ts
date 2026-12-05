@@ -1,5 +1,6 @@
 import type { PathMatcher, RepoRule } from '@geld/core';
 import { decideRepo } from '@geld/core';
+import type { LineFoldingSettings } from './breakdown';
 import { breakdownFromFiles, hiddenNounPlural, statsBreakdown } from './breakdown';
 import type { DiffFetchState, DiffSource } from './diff-source';
 import { isOwnElement } from './dom';
@@ -28,7 +29,7 @@ export interface CommitHoverOptions {
   readonly matcherFor: (repo: string) => PathMatcher;
   readonly repoRules: readonly RepoRule[];
   readonly diffSource: DiffSource;
-  readonly hideCommentLines: boolean;
+  readonly foldSettings: LineFoldingSettings;
 }
 
 interface Target {
@@ -136,7 +137,7 @@ function present(): void {
   switch (state.status) {
     case 'ready': {
       const matcher = options.matcherFor(subject.repo);
-      const { all, hidden } = breakdownFromFiles(state.files, matcher, options.hideCommentLines);
+      const { all, hidden } = breakdownFromFiles(state.files, matcher, options.foldSettings);
       showBreakdownTooltip(link, statsBreakdown(all, hidden, hiddenNounPlural(matcher.activeCategories, hidden), matcher.activeCategories), pointer ?? undefined);
       return;
     }

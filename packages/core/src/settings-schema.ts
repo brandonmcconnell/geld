@@ -294,6 +294,15 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
       },
       {
         kind: 'toggle',
+        key: 'hideImportLines',
+        label: 'Collapse imports',
+        description: 'Fold JavaScript and TypeScript imports and standalone exports, Python and Go imports, and PHP namespace imports. When Trivial changes is on, it also groups files whose remaining changes all fold away.',
+        popup: true,
+        popupDescription: 'Fold import lines and standalone exports in the diff.',
+        surfaces: ['extension'],
+      },
+      {
+        kind: 'toggle',
         key: 'expandLargeDiffs',
         label: 'Expand large diffs',
         description:

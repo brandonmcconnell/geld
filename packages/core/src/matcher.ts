@@ -144,6 +144,7 @@ export function createMatcher(settings: GeldSettings, repo: string | null = null
       builtIn.push(...group.patterns);
       if (CHANGE_KINDS_CATEGORY_IDS.includes(category.id) && isChangeKindId(group.id)) kinds.add(group.id);
     }
+    if (category.id === 'trivial' && settings.hideImportLines) kinds.add('imports');
     const entry = compileCategory(category, builtIn, resolveCustomPatterns(categoryPatternLines(settings, category.id), repo), kinds);
     if (entry !== null) compiled.push(entry);
   }
@@ -171,6 +172,9 @@ export function createMatcher(settings: GeldSettings, repo: string | null = null
         kinds ??= changeKindsOf(facts);
         const kind = kinds.find((candidate) => entry.kinds.has(candidate));
         if (kind !== undefined) return { category: entry.category, kind, source: 'kind' };
+        if (entry.kinds.has('imports') && (facts.importChange === 'only' || (facts.importChange === 'with-comments' && settings.hideCommentLines))) {
+          return { category: entry.category, kind: 'imports', source: 'kind' };
+        }
       }
     }
     return { category: null, rescuedBy };

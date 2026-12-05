@@ -1,6 +1,8 @@
+import { fullImportFacts } from '@geld/core/import-diff';
 import { browser } from 'wxt/browser';
 import type { FileStats } from '@geld/core';
 import { diffSummariesUrl, parseDiffSummaries } from '@geld/core';
+import { rawUrl, readFlowFile } from './flow-file';
 import type { DiffPriority, FetchDiffRequest } from '../lib/messages';
 import { isFetchDiffResponse } from '../lib/messages';
 import { DiffCache, diffCacheKey, latestCacheKey } from './diff-cache';
@@ -57,6 +59,16 @@ export function retriesLater(state: { readonly reason: string; readonly attempts
   return state.reason === 'rate-limited' || (!isDefinitive(state.reason) && state.attempts < TRANSIENT_MAX_ATTEMPTS);
 }
 
+interface QueuedDiff {
+  readonly url: string;
+  readonly key: string;
+  readonly sha: string | null;
+  readonly persistKey: string | null;
+  readonly revalidate: boolean;
+  readonly priority: DiffPriority;
+  readonly includeImportContext: boolean;
+}
+
 /**
  * Lazily asks the background script for `<page>.diff` and caches the per-file
  * statistics — in memory for this page, and on disk keyed by commit SHA so a
@@ -77,7 +89,7 @@ export function retriesLater(state: { readonly reason: string; readonly attempts
 export class DiffSource {
   /** Keyed by cache key when the commit is known (so a new push is a new entry), else by URL. */
   private readonly memory = new Map<string, DiffFetchState>();
-  private readonly queue: Array<{ readonly url: string; readonly key: string; readonly sha: string | null; readonly persistKey: string | null; readonly revalidate: boolean; readonly priority: DiffPriority }> = [];
+  private readonly queue: QueuedDiff[] = [];
   private readonly persistent = new DiffCache();
   /** Keys whose stale on-disk entry is on screen while a fresh copy is fetched. */
   private readonly revalidating = new Set<string>();
@@ -151,7 +163,7 @@ export class DiffSource {
    * queue and to the background as `page`, which keeps budget for it. List
    * rows know no SHA and, like every refresh of stale counts, wait their turn.
    */
-  request(diffUrl: string, sha: string | null = null, priority: DiffPriority = sha === null ? 'background' : 'page'): DiffFetchState {
+  request(diffUrl: string, sha: string | null = null, priority: DiffPriority = sha === null ? 'background' : 'page', includeImportContext = false): DiffFetchState {
     const key = this.keyFor(diffUrl, sha);
     this.urlOfKey.set(key, diffUrl);
     const current = this.memory.get(key) ?? { status: 'idle' };
@@ -175,7 +187,7 @@ export class DiffSource {
           // A page's own diff parsed by an earlier version is read again as the page's: its counts are on screen now.
           const urgent = sha !== null && priority === 'page' && !this.persistent.isCurrent(persistKey);
           const itemPriority: DiffPriority = urgent ? priority : 'background';
-          const item = { url: diffUrl, key, sha, persistKey, revalidate: true, priority: itemPriority };
+          const item = { url: diffUrl, key, sha, persistKey, revalidate: true, includeImportContext, priority: itemPriority };
           if (urgent) this.queue.unshift(item);
           else this.queue.push(item);
           this.pump();
@@ -186,7 +198,7 @@ export class DiffSource {
 
     const loading: DiffFetchState = { status: 'loading' };
     this.memory.set(key, loading);
-    const item = { url: diffUrl, key, sha, persistKey, revalidate: false, priority };
+    const item = { url: diffUrl, key, sha, persistKey, revalidate: false, priority, includeImportContext };
     if (priority === 'page') this.queue.unshift(item);
     else this.queue.push(item);
     this.pump();
@@ -214,20 +226,78 @@ export class DiffSource {
     await this.persistent.clear();
   }
 
+  private readonly checkedImports = new WeakSet<readonly FileStats[]>();
+  private importBatch: { key: string; files: readonly FileStats[] } | null = null;
+
+  cancelImportContext(): void {
+    if (this.importBatch) this.checkedImports.delete(this.importBatch.files);
+    this.importBatch = null;
+  }
+
+  checkImportContext(url: string, repo: string, sha: string, files: readonly FileStats[]): void {
+    const key = this.keyFor(url, sha);
+    if (this.importBatch?.key !== key || this.importBatch.files !== files) this.cancelImportContext();
+    if (this.checkedImports.has(files)) return;
+    this.checkedImports.add(files);
+    const pending = files.filter((file) => file.needsImportContext);
+    if (!pending.length) return;
+    const persistKey = diffCacheKey(url, sha);
+    if (pending.some((file) => !file.importContext)) {
+      if (!this.revalidating.has(key)) {
+        this.revalidating.add(key);
+        this.queue.unshift({ url, key, sha, persistKey, revalidate: true, priority: 'page', includeImportContext: true });
+        this.pump();
+      }
+      return;
+    }
+    const batch = { key, files };
+    this.importBatch = batch;
+    const current = this.memory.get(key);
+    const updated = new Map<string, FileStats>();
+    const jobs = pending.slice(0, 160).values();
+    const active = () => this.importBatch === batch;
+    const worker = async (): Promise<void> => {
+      for (const file of jobs) {
+        if (!active()) return;
+        if (!file.importContext) continue;
+        const source = await readFlowFile(rawUrl(new URL(url).origin, repo, sha, file.path), file.importContext.blob);
+        if (!active()) return;
+        if (source !== null) updated.set(file.path, fullImportFacts(file, source));
+      }
+    };
+    void Promise.allSettled([worker(), worker()]).then(() => {
+      if (!active()) return;
+      this.importBatch = null;
+      if (this.memory.get(key) !== current) return;
+      const result = files.map(file => {
+        const checked = updated.get(file.path) ?? file;
+        if (!checked.needsImportContext) return checked;
+        // A completed batch has spent its budget for this head, including files beyond the cap.
+        const { needsImportContext, importContext, ...facts } = checked;
+        return facts;
+      });
+      this.checkedImports.add(result);
+      this.memory.set(key, { status: 'ready', files: result });
+      this.refreshHeadless(url, key, result);
+      if (persistKey !== null) this.persistent.set(persistKey, result);
+      this.onChange();
+    });
+  }
+
   private pump(): void {
     while (this.inFlight < MAX_CONCURRENT_FETCHES) {
       const next = this.queue.shift();
       if (next === undefined) return;
       this.inFlight += 1;
-      void this.load(next.url, next.key, next.sha, next.persistKey, next.revalidate, next.priority).finally(() => {
+      void this.load(next).finally(() => {
         this.inFlight -= 1;
         this.pump();
       });
     }
   }
 
-  private async load(diffUrl: string, key: string, sha: string | null, persistKey: string | null, revalidate: boolean, priority: DiffPriority): Promise<void> {
-    const request: FetchDiffRequest = { type: 'geld:fetch-diff', url: diffUrl, priority, ...(sha === null ? {} : { sha }) };
+  private async load({ url: diffUrl, key, sha, persistKey, revalidate, priority, includeImportContext }: QueuedDiff): Promise<void> {
+    const request: FetchDiffRequest = { type: 'geld:fetch-diff', url: diffUrl, priority, ...(includeImportContext && { includeImportContext }), ...(sha === null ? {} : { sha }) };
     const attempts = (this.retryAttempts.get(key) ?? 0) + 1;
     let reason: string;
     let retryAfterMs: number | null = null;
@@ -251,8 +321,17 @@ export class DiffSource {
       reason = error instanceof Error && /port closed|receiving end/i.test(error.message) ? 'port-closed' : error instanceof Error ? error.message : 'fetch-failed';
     }
     if (revalidate) {
-      // The stale counts stay on screen; a later visit tries again.
       this.revalidating.delete(key);
+      const state = this.memory.get(key);
+      if (includeImportContext && state?.status === 'ready' && retriesLater({ reason, attempts })) {
+        if (reason !== 'queued') this.retryAttempts.set(key, attempts);
+        const delay = retryAfterMs ?? TRANSIENT_RETRY_MS[Math.min(attempts, TRANSIENT_RETRY_MS.length) - 1];
+        setTimeout(() => {
+          if (this.memory.get(key) !== state) return;
+          this.checkedImports.delete(state.files);
+          this.onChange();
+        }, delay);
+      }
       return;
     }
     // The page's own pull request need not wait for the patch-diff host: GitHub's own files-tab data has the counts.

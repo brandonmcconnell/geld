@@ -23,6 +23,7 @@ export const USAGE_TOGGLES = [
   'groupHidden',
   'expandedByDefault',
   'hideCommentLines',
+  'hideImportLines',
   'testOutline',
   'hideLargeDiffs',
   'expandLargeDiffs',

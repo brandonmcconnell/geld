@@ -15,7 +15,7 @@ const ALIAS_PREFIX = /^(?:@|~|#|\$lib|src|app|lib)\//;
 
 type Language = 'script' | 'style' | 'python' | 'rust';
 
-function extensionOf(path: string): string {
+export function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
   return dot <= 0 ? '' : name.slice(dot).toLowerCase();
