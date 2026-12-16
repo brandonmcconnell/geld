@@ -335,36 +335,52 @@ export function syncCountsStandIn(asked: StandIn | null): boolean {
  * GitHub's own parts move. A move keeps the node, so the review group before it and its breakdown go with it.
  */
 function syncStandInTabs(existing: HTMLElement | null, want: StandIn | null): boolean {
-  const wrapper = pullTabRow()?.querySelector<HTMLElement>(':scope > [class*="rightContentWrapper"]') ?? null;
   const bar = persistentBarStuck() ? persistentBarActions() : null;
-  const home = bar !== null && reactSettled(bar) ? bar : wrapper;
-  if (want === null || home === null) {
+  const inBar = bar !== null && reactSettled(bar);
+  const row = inBar ? null : pullTabRow();
+  if (want === null || (!inBar && row === null)) {
     if (existing === null) return false;
     removeCountsStandIn();
     return true;
   }
+  const home = (create: boolean): HTMLElement | null => (bar !== null && inBar ? bar : row === null ? null : tabRowHome(row, create));
   const key = want === SKELETON ? SKELETON : standInKey(want);
   if (existing !== null && existing.getAttribute(ATTR_COUNTS_STAND_IN) === key) {
-    if (existing.parentElement !== home) {
-      if (home !== bar && existing.parentElement === persistentBarActions()) leaveGhost(existing, 'down');
-      placeStandIn(home, existing);
+    const target = home(true);
+    if (target !== null && existing.parentElement !== target) {
+      if (target !== bar && existing.parentElement === persistentBarActions()) leaveGhost(existing, 'down');
+      placeStandIn(target, existing);
     }
     return false;
   }
   // Geld's own skeleton, not one in GitHub's classes: it is the shape the stylesheet holds the place with before then.
   const next = standInElement(want, false);
-  if (existing !== null && existing.parentElement === home) {
+  if (existing !== null && existing.parentElement !== null && existing.parentElement === home(false)) {
     detachBreakdownTooltip(existing);
     existing.replaceWith(next);
     return true;
   }
   removeCountsStandIn();
-  placeStandIn(home, next);
+  const target = home(true);
+  if (target === null) return true;
+  placeStandIn(target, next);
   return true;
 }
 
+/**
+ * Where the tab row's counts stand: GitHub's counts wrapper, which the Overview left empty for them until Dec 2026 and
+ * then stopped rendering at all, else Geld's own box in its place (floated right and first in the row, as GitHub's is).
+ */
+function tabRowHome(row: HTMLElement, create: boolean): HTMLElement | null {
+  const found = row.querySelector<HTMLElement>(`:scope > [class*="rightContentWrapper"], :scope > .${COUNTS_STAND_CLASS}`);
+  if (found !== null || !create) return found;
+  const stand = createElement('div', { class: COUNTS_STAND_CLASS });
+  row.prepend(stand);
+  return stand;
+}
+
 function placeStandIn(home: HTMLElement, standIn: HTMLElement): void {
-  if (home.matches('[class*="rightContentWrapper"]')) {
+  if (home.matches(`[class*="rightContentWrapper"], .${COUNTS_STAND_CLASS}`)) {
     home.append(standIn);
     if (!home.hasAttribute(ATTR_COUNTS_HOME)) home.setAttribute(ATTR_COUNTS_HOME, '');
     return;
