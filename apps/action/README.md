@@ -39,7 +39,7 @@ No bot is started by API until you set it up: until then it keeps its usual tag 
 
 | Bot | Workflow setting | Where the key comes from |
 |---|---|---|
-| `greptile` | `GELD_GREPTILE_SECRET_NAME` | Greptile, Settings > Organization > API Keys. Calls `trigger_code_review` on `api.greptile.com/mcp`. |
+| `greptile` | `GELD_GREPTILE_SECRET_NAME` | Greptile, Settings > Organization > API Keys. Finds the repository with `GET /v1/repositories` and starts a posted review with `POST /v1/code-reviews` on `api.greptile.com`. |
 | `bugbot` | `GELD_BUGBOT_SECRET_NAME` | Cursor Dashboard > API Keys, admin scope (Cursor Enterprise). Calls `POST api.cursor.com/bugbot/review`. |
 | `devin` | `GELD_DEVIN_SECRET_NAME` (and `GELD_DEVIN_ORG_ID` for an enterprise-wide key) | A Devin service user with `UseReviewManual`. Its organization is read from the key (`GET /v3/self`); an enterprise-wide key spans several, so name the organization id (not a secret). Calls `POST api.devin.ai/v3/organizations/{org}/pr-reviews`. |
 
