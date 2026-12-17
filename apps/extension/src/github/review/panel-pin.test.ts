@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { pinPanelHost, releasePanelPin } from './panel';
+import { pinPanelHost, releasePanelPin, restoreFocus } from './panel';
 
 function page(loaned: boolean, minHeight = ''): { host: HTMLElement; slot: HTMLElement } {
   document.body.innerHTML = `
@@ -48,5 +48,18 @@ describe('pinPanelHost', () => {
     const { host, slot } = page(false);
     pinPanelHost(slot);
     expect(host.style.minHeight).toBe('');
+  });
+});
+
+describe('restoreFocus', () => {
+  it('finds a key holding a newline and quotes, as a check row\'s does', () => {
+    const key = 'checks-name:Lint "strict"\nhttps://github.com/o/r/runs/1';
+    document.body.innerHTML = '<div id="root"><a href="#">lint</a></div>';
+    const root = document.getElementById('root');
+    const link = root?.querySelector('a');
+    if (root === null || link === null || link === undefined) throw new Error('fixture');
+    link.setAttribute('data-geld-focus', key);
+    expect(() => restoreFocus(root, key)).not.toThrow();
+    expect(document.activeElement).toBe(link);
   });
 });

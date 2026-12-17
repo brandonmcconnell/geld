@@ -1110,7 +1110,7 @@ export function crawlCheckRuns(root: ParentNode = document, headSha = ''): reado
   const seen = new Set<string>();
   for (const row of root.querySelectorAll<HTMLElement>('li:has([class*="StatusCheckRow"]), .merge-status-item')) {
     const name = (row.querySelector('[class*="StatusCheckRow"] h4 a span, [class*="StatusCheckRow"] h4 a, .merge-status-item strong, .merge-status-item .text-emphasized')?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (name === '' || seen.has(name)) continue;
+    if (name === '') continue;
     const visual = row.querySelector('[class*="LeadingVisual"], .merge-status-icon') ?? row;
     const glyph = visual.querySelector('svg.octicon:not(.octicon-kebab-horizontal)');
     const state =
@@ -1120,7 +1120,6 @@ export function crawlCheckRuns(root: ParentNode = document, headSha = ''): reado
           ? { status: 'in_progress', conclusion: null }
           : null;
     if (state === null) continue;
-    seen.add(name);
     // Where the check's title (React) or "Details" (classic) leads, and GitHub's one-line description: a status an
     // external service posted links to that service, which the check reporters are known by.
     // By preference, not by position: a selector list answers with the first match in document order, and in a
@@ -1128,6 +1127,10 @@ export function crawlCheckRuns(root: ParentNode = document, headSha = ''): reado
     const details =
       row.querySelector<HTMLAnchorElement>('[class*="StatusCheckRow"] h4 a[href], .merge-status-item a.status-actions[href]') ??
       row.querySelector<HTMLAnchorElement>('.merge-status-item a[href]:not([href^="#"]):not([href^="/apps/"]):not([href*="/apps/"])');
+    // Two checks may share a name (two Apps, a status beside a check run): only the same row read twice is skipped.
+    const identity = `${name}\n${details?.href ?? ''}\n${row.querySelector('img')?.getAttribute('src') ?? ''}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     const described = row.querySelector('[class*="titleDescription"], [class*="StatusCheckRow"] [class*="description" i], .merge-status-item .status-meta, .merge-status-item .text-small');
     // The commit's status partial (`/commit/<sha>/status-details`) writes the description as loose text beside the
     // name, in the same truncating cell: the cell's words minus the name's.
