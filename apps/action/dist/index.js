@@ -11440,6 +11440,10 @@ var require_dist = __commonJS({
 });
 
 // ../../packages/core/src/repo-config.ts
+function reactionName(value) {
+  const key = value.trim().replace(/^:|:$/g, "").toLowerCase();
+  return REACTION_NAMES[key] ?? null;
+}
 function checkReviewBots(issues, path, value, knownBots) {
   if (value === void 0) return;
   if (!Array.isArray(value)) {
@@ -11498,6 +11502,7 @@ function checkCustomBots(issues, path, value) {
     checkTextList(issues, `${at}.checks`, entry2.checks, "check name");
     checkTextList(issues, `${at}.triggers`, entry2.triggers, "trigger comment");
     if (typeof entry2.login === "string") checkTriggerShapes(issues, `${at}.triggers`, entry2.triggers, entry2.login.trim().replace(/^@/, ""));
+    checkReactions(issues, `${at}.reactions`, entry2.reactions);
   });
 }
 function checkTriggerShapes(issues, path, value, login) {
@@ -11514,6 +11519,34 @@ function checkTriggerShapes(issues, path, value, login) {
     else if (/(^|\s)@[\w-]/.test(rest)) issues.push({ path: at, message: `"${text}" mentions someone besides the bot.` });
     else if (text.length > MAX_TRIGGER_LENGTH) issues.push({ path: at, message: `A trigger comment is at most ${MAX_TRIGGER_LENGTH} characters.` });
   });
+}
+function checkReactions(issues, path, value) {
+  if (value === void 0) return;
+  if (!isRecord8(value)) {
+    issues.push({ path, message: `Expected a mapping of \`running\`, \`done\` and \`failed\` to reactions, got ${describeValue(value)}.` });
+    return;
+  }
+  const said = /* @__PURE__ */ new Map();
+  for (const kind of REACTION_KINDS) {
+    const raw = value[kind];
+    if (raw === void 0) continue;
+    const entries = typeof raw === "string" ? [raw] : raw;
+    if (!Array.isArray(entries)) {
+      issues.push({ path: `${path}.${kind}`, message: `Expected a reaction or a list of them, got ${describeValue(raw)}.` });
+      continue;
+    }
+    entries.forEach((entry2, index) => {
+      const at = typeof raw === "string" ? `${path}.${kind}` : `${path}.${kind}[${index}]`;
+      const name = typeof entry2 === "string" ? reactionName(entry2) : null;
+      if (name === null) {
+        issues.push({ path: at, message: `Expected one of GitHub's reactions (+1, -1, laugh, hooray, confused, heart, rocket, eyes), got ${describeValue(entry2)}.` });
+        return;
+      }
+      const earlier = said.get(name);
+      if (earlier !== void 0 && earlier !== kind) issues.push({ path: at, message: `"${name}" already means ${earlier}.` });
+      said.set(name, kind);
+    });
+  }
 }
 function collectRepoConfigIssues(value, catalog = BUNDLED_CATALOG, path = "$", knownBots = null) {
   const issues = [];
@@ -11557,6 +11590,12 @@ function textListOf(value) {
   const entries = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
   return entries.flatMap((entry2) => typeof entry2 === "string" && entry2.trim() !== "" ? [entry2.trim()] : []);
 }
+function reactionsOf(value) {
+  if (!isRecord8(value)) return null;
+  const names = (kind) => [...new Set(textListOf(value[kind]).flatMap((entry2) => reactionName(entry2) ?? []))];
+  const reactions = { running: names("running"), done: names("done"), failed: names("failed") };
+  return reactions.running.length + reactions.done.length + reactions.failed.length === 0 ? null : reactions;
+}
 function customBotsOf(value) {
   if (!Array.isArray(value.customBots)) return [];
   const bots = [];
@@ -11565,7 +11604,8 @@ function customBotsOf(value) {
     const login = entry2.login.trim().replace(/^@/, "");
     if (bots.some((bot) => bot.login.toLowerCase() === login.toLowerCase())) continue;
     const name = typeof entry2.name === "string" && entry2.name.trim() !== "" ? entry2.name.trim() : null;
-    bots.push({ login, ...name === null ? {} : { name }, checks: textListOf(entry2.checks), triggers: textListOf(entry2.triggers) });
+    const reactions = reactionsOf(entry2.reactions);
+    bots.push({ login, ...name === null ? {} : { name }, checks: textListOf(entry2.checks), triggers: textListOf(entry2.triggers), ...reactions === null ? {} : { reactions } });
   }
   return bots;
 }
@@ -11702,7 +11742,7 @@ function describeRepoConfig(config2) {
   if (config2.review?.resolveOnFix === false) parts2.push("fixes leave threads open");
   return parts2.length === 0 ? "no changes" : parts2.join(", ");
 }
-var import_yaml, REPO_CONFIG_PATH, ORG_CONFIG_REPO, ORG_CONFIG_PATHS, EMPTY_REPO_CONFIG, ALLOWED_KEYS, BOT_ID, PERSONAL_KEYS, MAX_TRIGGER_LENGTH, SCOPE_RESET;
+var import_yaml, REPO_CONFIG_PATH, ORG_CONFIG_REPO, ORG_CONFIG_PATHS, REACTION_NAMES, REACTION_KINDS, EMPTY_REPO_CONFIG, ALLOWED_KEYS, BOT_ID, PERSONAL_KEYS, MAX_TRIGGER_LENGTH, SCOPE_RESET;
 var init_repo_config = __esm({
   "../../packages/core/src/repo-config.ts"() {
     "use strict";
@@ -11715,6 +11755,34 @@ var init_repo_config = __esm({
     REPO_CONFIG_PATH = ".github/geld.yml";
     ORG_CONFIG_REPO = ".github";
     ORG_CONFIG_PATHS = ["geld.yml", ".github/geld.yml"];
+    REACTION_NAMES = {
+      "+1": "thumbs up",
+      thumbsup: "thumbs up",
+      thumbs_up: "thumbs up",
+      "thumbs up": "thumbs up",
+      "\u{1F44D}": "thumbs up",
+      "-1": "thumbs down",
+      thumbsdown: "thumbs down",
+      thumbs_down: "thumbs down",
+      "thumbs down": "thumbs down",
+      "\u{1F44E}": "thumbs down",
+      laugh: "laugh",
+      smile: "laugh",
+      "\u{1F604}": "laugh",
+      hooray: "hooray",
+      tada: "hooray",
+      "\u{1F389}": "hooray",
+      confused: "confused",
+      "\u{1F615}": "confused",
+      heart: "heart",
+      "\u2764\uFE0F": "heart",
+      "\u2764": "heart",
+      rocket: "rocket",
+      "\u{1F680}": "rocket",
+      eyes: "eyes",
+      "\u{1F440}": "eyes"
+    };
+    REACTION_KINDS = ["running", "done", "failed"];
     EMPTY_REPO_CONFIG = { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [], customBots: [] };
     ALLOWED_KEYS = ["version", "categories", "groups", "categoryPatterns", "customCategories", "reviewBots", "customBots", "review", "issueTracker"];
     BOT_ID = /^[a-z][a-z0-9-]*$/;
@@ -12787,6 +12855,7 @@ __export(src_exports, {
   presetBlank: () => presetBlank,
   presetGroups: () => presetGroups,
   presetMatches: () => presetMatches,
+  reactionName: () => reactionName,
   readRemote: () => readRemote,
   readRemoteValidated: () => readRemoteValidated,
   recognizeTickets: () => recognizeTickets,
@@ -32784,7 +32853,8 @@ function useCustomBots(specs) {
   customKey = key;
   customBots = specs.flatMap((spec) => {
     if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
-    return [{ id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ""), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] }];
+    const named = { id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ""), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] };
+    return [spec.reactions === void 0 ? named : { ...named, reactions: spec.reactions, ...spec.reactions.running.length > 0 ? { acknowledges: "reaction" } : {} }];
   });
   customLogins = /* @__PURE__ */ new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
@@ -33476,10 +33546,29 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
         if (asked.id === id) continue;
         const workflow = viaWorkflow ? geldRunAnswer(comment, asked.id) : null;
         if (viaWorkflow && (workflow === "failed" || workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS)) continue;
-        if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && botById(asked.id)?.acknowledges === "reaction" && !reactedBy(comment, asked.id)) continue;
+        const askedBot = botById(asked.id);
+        const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
+        const picked = askedBot?.reactions !== void 0 ? answered !== null : reactedBy(comment, asked.id);
+        if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === "reaction" && !picked) continue;
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
-        const acknowledged = viaWorkflow ? workflow === "queued" : botById(asked.id)?.acknowledges === "reaction" && reactedBy(comment, asked.id);
+        const acknowledged = viaWorkflow ? workflow === "queued" : askedBot?.acknowledges === "reaction" && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
+        if (answered?.said === "failed") {
+          reported(asked.id, comment);
+          if (!Number.isNaN(at)) refusedAt.set(asked.id, Math.max(at, refusedAt.get(asked.id) ?? Number.NEGATIVE_INFINITY));
+          statusOnly.delete(asked.id);
+          const existing2 = byId.get(asked.id);
+          restoreAsked(asked.id);
+          const reviewed = threadRuns.has(asked.id) || existing2?.sourceId !== void 0 && (existing2.verdict === "clean" || existing2.verdict === "findings");
+          if (!reviewed) byId.set(asked.id, { id: asked.id, login: asked.login, verdict: "failed", reviewedSha: headSha, ...existing2?.checkName === void 0 ? {} : { checkName: existing2.checkName }, sourceId: comment.anchor });
+        } else if (answered?.said === "done") {
+          reported(asked.id, comment);
+          statusOnly.delete(asked.id);
+          forgetAsked(asked.id);
+          if (askedBot?.resolvesThreads !== true) threadRuns.delete(asked.id);
+          const existing2 = byId.get(asked.id);
+          byId.set(asked.id, { id: asked.id, login: asked.login, verdict: "clean", reviewedSha: headSha, ...existing2?.checkName === void 0 ? {} : { checkName: existing2.checkName }, sourceId: comment.anchor });
+        }
       }
       continue;
     }
@@ -33733,6 +33822,18 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
 }
 var UNKNOWN_SHA = "0".repeat(40);
 var REPORT_GRACE_MS = 90 * 1e3;
+function reactionAnswer(comment, bot) {
+  const reactions = bot?.reactions;
+  if (bot === null || reactions === void 0) return null;
+  const logins = new Set(bot.logins.map((login) => login.toLowerCase().replace(/\[bot\]$/, "")));
+  const own2 = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase().replace(/\[bot\]$/, "")));
+  const kinds = ["failed", "done", "running"];
+  for (const said of kinds) {
+    const hit = own2.find((reaction) => reactions[said].includes(reaction.emoji.toLowerCase()));
+    if (hit !== void 0) return { said, emoji: hit.emoji.toLowerCase() };
+  }
+  return null;
+}
 function reactedBy(comment, id) {
   const bot = botById(id);
   const logins = new Set((bot?.logins ?? []).flatMap((login) => [login.toLowerCase(), login.toLowerCase().replace(/\[bot\]$/, "")]));
@@ -35788,7 +35889,7 @@ async function remainingThreadComments(client, threadId, first) {
   }
   return nodes;
 }
-function reactionsOf(groups) {
+function reactionsOf2(groups) {
   return (groups ?? []).flatMap((group) => {
     const emoji3 = group.content.toLowerCase().replace(/_/g, " ");
     return group.reactors.nodes.flatMap((reactor) => typeof reactor.login === "string" ? [{ login: loginOf({ login: reactor.login, ...reactor.__typename === void 0 ? {} : { __typename: reactor.__typename } }), emoji: emoji3 }] : []);
@@ -35902,7 +36003,7 @@ async function loadPullRequest(client, owner, repo, number4) {
       });
     }
     for (const node2 of pr.comments.nodes) {
-      const reactions = reactionsOf(node2.reactionGroups);
+      const reactions = reactionsOf2(node2.reactionGroups);
       comments.push({
         databaseId: node2.databaseId,
         author: loginOf(node2.author),

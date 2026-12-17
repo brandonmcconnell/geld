@@ -82,3 +82,45 @@ describe('a repository’s custom bots', () => {
     expect(customBotCheckRules()).toEqual([{ label: 'coderabbitai[bot]', check: 'Enterprise review' }]);
   });
 });
+
+describe('a custom bot’s reactions on a trigger comment', () => {
+  const REACTING: CustomBotSpec = { ...MY_REVIEWER, reactions: { running: ['eyes'], done: ['thumbs up'], failed: ['confused'] } };
+  const ask = (reactions: readonly string[], minutes = -1): BotComment => ({
+    author: 'octocat',
+    body: '@my-reviewer review',
+    anchor: 'issuecomment-10',
+    createdAt: at(minutes),
+    reactions: reactions.map((emoji) => ({ login: 'my-reviewer[bot]', emoji })),
+  });
+  const earlier: BotComment = { author: 'my-reviewer[bot]', body: 'Found 2 issues in this change.', anchor: 'issuecomment-1', createdAt: at(-60) };
+
+  it('runs once the bot reacts that it took the request, and not when it never did', () => {
+    useCustomBots([REACTING]);
+    expect(verdictsFrom([], [ask(['eyes'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+    // Past the grace with no reaction of its own, the request was never picked up: the run before stands.
+    expect(verdictsFrom([], [earlier, ask([], -10)], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2 });
+    // A person's reaction is not the bot's.
+    expect(verdictsFrom([], [earlier, { ...ask([], -10), reactions: [{ login: 'octocat', emoji: 'eyes' }] }], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings' });
+  });
+
+  it('reads done as a run that found nothing, unless the bot posts what it found', () => {
+    useCustomBots([REACTING]);
+    expect(verdictsFrom([], [earlier, ask(['eyes', 'thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'clean', sourceId: 'issuecomment-10' });
+    const report: BotComment = { author: 'my-reviewer[bot]', body: 'Found 1 issue in this change.', anchor: 'issuecomment-11', createdAt: at(0) };
+    expect(verdictsFrom([], [earlier, ask(['thumbs up']), report], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 1, sourceId: 'issuecomment-11' });
+  });
+
+  it('reads failed as a failed run, a review made earlier still standing', () => {
+    useCustomBots([REACTING]);
+    const failed = verdictsFrom([], [ask(['eyes', 'confused'])], HEAD, [], T0)[0];
+    expect(failed).toMatchObject({ verdict: 'failed', sourceId: 'issuecomment-10' });
+    // A reason would read "skipped", a run not made; this one broke.
+    expect(failed?.reason).toBeUndefined();
+    expect(verdictsFrom([], [earlier, ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2, sourceId: 'issuecomment-1' });
+  });
+
+  it('leaves reactions alone for a bot that names none', () => {
+    useCustomBots([MY_REVIEWER]);
+    expect(verdictsFrom([], [ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+  });
+});

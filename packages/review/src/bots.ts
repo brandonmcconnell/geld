@@ -10,7 +10,7 @@
  * is read by Codex but written for every agent, so it says nothing.
  */
 
-import type { CheckRule, CustomBotSpec } from '@geld/core';
+import type { CheckRule, CustomBotReactions, CustomBotSpec } from '@geld/core';
 import { checkRuleFor } from '@geld/core';
 import type { BotVerdict, UnthreadedRecord } from './model';
 import { fnv1aHex } from './model';
@@ -74,6 +74,11 @@ export interface ReviewBot {
    * whatever run posted it, so neither a new run, nor a summary, nor a reply sets the open threads aside.
    */
   readonly resolvesThreads?: true;
+  /**
+   * What the bot's reactions on a trigger comment say, by GitHub's names for them (a repository's `customBots`): it
+   * took the request, the run is over, or the run failed. With `running` named it acknowledges (`acknowledges`).
+   */
+  readonly reactions?: CustomBotReactions;
 }
 
 /** A bot that acknowledges triggers with a reaction has this long to do so; past it an unreacted trigger is not a run. */
@@ -375,7 +380,8 @@ export function useCustomBots(specs: readonly CustomBotSpec[]): boolean {
   // A registry bot named here is the registry's (its checks still join the rules below, as a reader's line would).
   customBots = specs.flatMap((spec): ReviewBot[] => {
     if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
-    return [{ id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ''), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] }];
+    const named: ReviewBot = { id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ''), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] };
+    return [spec.reactions === undefined ? named : { ...named, reactions: spec.reactions, ...(spec.reactions.running.length > 0 ? { acknowledges: 'reaction' } : {}) }];
   });
   customLogins = new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
@@ -1677,15 +1683,38 @@ export function verdictsFrom(
         if (asked.id === id) continue;
         const workflow = viaWorkflow ? geldRunAnswer(comment, asked.id) : null;
         if (viaWorkflow && (workflow === 'failed' || (workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS))) continue;
+        const askedBot = botById(asked.id);
+        // A bot whose reactions mean something (a repository's `customBots`) answers in them: read from what each was.
+        const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
+        const picked = askedBot?.reactions !== undefined ? answered !== null : reactedBy(comment, asked.id);
         // A bot that reacts when it takes a trigger, and has not after the grace: it never saw this one.
-        if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && botById(asked.id)?.acknowledges === 'reaction' && !reactedBy(comment, asked.id)) continue;
+        if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === 'reaction' && !picked) continue;
         // The threads set aside here are what a refusal brings back. Only a report from the bot clears the
         // stash (below): a second request, or the bot's own "Starting", before any report leaves it the last
         // real run.
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
         // A request, even a retry, asks for a new run: it is when this run was asked for.
-        const acknowledged = viaWorkflow ? workflow === 'queued' : botById(asked.id)?.acknowledges === 'reaction' && reactedBy(comment, asked.id);
+        const acknowledged = viaWorkflow ? workflow === 'queued' : askedBot?.acknowledges === 'reaction' && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
+        if (answered?.said === 'failed') {
+          // Its reaction says the run failed: answered as a refusal in words is, a review it made earlier still standing.
+          reported(asked.id, comment);
+          if (!Number.isNaN(at)) refusedAt.set(asked.id, Math.max(at, refusedAt.get(asked.id) ?? Number.NEGATIVE_INFINITY));
+          statusOnly.delete(asked.id);
+          const existing = byId.get(asked.id);
+          restoreAsked(asked.id);
+          const reviewed = threadRuns.has(asked.id) || (existing?.sourceId !== undefined && (existing.verdict === 'clean' || existing.verdict === 'findings'));
+          // No `reason`: that reads "skipped", a run not made, where the bot says this one broke.
+          if (!reviewed) byId.set(asked.id, { id: asked.id, login: asked.login, verdict: 'failed', reviewedSha: headSha, ...(existing?.checkName === undefined ? {} : { checkName: existing.checkName }), sourceId: comment.anchor });
+        } else if (answered?.said === 'done') {
+          // Its reaction says the run is over: what it posts after says how it went, and with nothing posted it found nothing.
+          reported(asked.id, comment);
+          statusOnly.delete(asked.id);
+          forgetAsked(asked.id);
+          if (askedBot?.resolvesThreads !== true) threadRuns.delete(asked.id);
+          const existing = byId.get(asked.id);
+          byId.set(asked.id, { id: asked.id, login: asked.login, verdict: 'clean', reviewedSha: headSha, ...(existing?.checkName === undefined ? {} : { checkName: existing.checkName }), sourceId: comment.anchor });
+        }
       }
       continue;
     }
@@ -2075,6 +2104,20 @@ export const UNKNOWN_SHA = '0'.repeat(40);
 export const REPORT_GRACE_MS = 90 * 1000;
 
 /** Whether the bot `id` is among a comment's reactors (any of its logins, with or without `[bot]`). */
+/** What a bot's own reactions on a trigger comment say (`ReviewBot.reactions`): failed over done over running. */
+function reactionAnswer(comment: BotComment, bot: ReviewBot | null): { readonly said: keyof CustomBotReactions; readonly emoji: string } | null {
+  const reactions = bot?.reactions;
+  if (bot === null || reactions === undefined) return null;
+  const logins = new Set(bot.logins.map((login) => login.toLowerCase().replace(/\[bot\]$/, '')));
+  const own = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase().replace(/\[bot\]$/, '')));
+  const kinds: readonly (keyof CustomBotReactions)[] = ['failed', 'done', 'running'];
+  for (const said of kinds) {
+    const hit = own.find((reaction) => reactions[said].includes(reaction.emoji.toLowerCase()));
+    if (hit !== undefined) return { said, emoji: hit.emoji.toLowerCase() };
+  }
+  return null;
+}
+
 function reactedBy(comment: BotComment, id: string): boolean {
   const bot = botById(id);
   const logins = new Set((bot?.logins ?? []).flatMap((login) => [login.toLowerCase(), login.toLowerCase().replace(/\[bot\]$/, '')]));

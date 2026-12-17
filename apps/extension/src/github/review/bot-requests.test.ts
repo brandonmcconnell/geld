@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkRulesOf } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
 import type { BotRequestClick, BotRequestInput } from './bot-requests';
-import { ACK_GRACE_MS } from '@geld/review';
+import { ACK_GRACE_MS, STATUS_LINE_STALE_MS, useCustomBots } from '@geld/review';
 import { awaitingReaction, botRequestStates, nextRequestDeadline, REQUEST_ACK_MS, REQUEST_ACK_SLOW_MS, withBotRequests } from './bot-requests';
 
 const T0 = Date.parse('2026-11-04T10:00:00Z');
@@ -150,6 +150,22 @@ describe('awaitingReaction', () => {
 
   it('leaves out bots that start silently', () => {
     expect(awaitingReaction([trigger(T0, 'bugbot run')], [])).toEqual([]);
+  });
+
+  it('reads a custom bot’s latest request again until its reaction says how the run ended', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: ['confused'] } }]);
+    try {
+      const older = trigger(T0 - 60_000, '@my-reviewer review', undefined, 'issuecomment-5');
+      const ask = trigger(T0, '@my-reviewer review', undefined, 'issuecomment-6');
+      // Not reacted to yet: only its grace to acknowledge, and only the latest request.
+      expect(awaitingReaction([older, ask], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + ACK_GRACE_MS }]);
+      const taken: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }] };
+      expect(awaitingReaction([older, taken], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
+      const done: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer[bot]', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([older, done], [])).toEqual([]);
+    } finally {
+      useCustomBots([]);
+    }
   });
 
   it('waits on the Geld workflow’s answer to a /geld run command, once per comment, until it reacts', () => {
