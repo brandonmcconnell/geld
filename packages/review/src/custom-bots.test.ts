@@ -1,0 +1,58 @@
+import type { CustomBotSpec } from '@geld/core';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { BotComment, RawCheckRun } from './bots';
+import { allReviewBots, botById, botByLogin, botForCheck, botsTriggeredBy, botTitle, customBotCheckRules, isTriggerComment, rerunTriggerFor, REVIEW_BOTS, useCustomBots, verdictsFrom } from './bots';
+
+const HEAD = 'aaa';
+const T0 = Date.parse('2026-12-17T09:00:00Z');
+const at = (minutes: number): string => new Date(T0 + minutes * 60_000).toISOString();
+
+const MY_REVIEWER: CustomBotSpec = { login: 'my-reviewer[bot]', name: 'My Reviewer', checks: ['Internal code review'], triggers: ['@my-reviewer review'] };
+
+function check(overrides: Partial<RawCheckRun> = {}): RawCheckRun {
+  return { name: 'Review / Internal code review (pull_request)', status: 'in_progress', conclusion: null, sha: HEAD, ...overrides };
+}
+
+afterEach(() => useCustomBots([]));
+
+describe('a repository’s custom bots', () => {
+  it('are found wherever a bot is, under the id a login-only bot has', () => {
+    useCustomBots([MY_REVIEWER]);
+    expect(botById('custom:my-reviewer[bot]')).toMatchObject({ title: 'My Reviewer', logins: ['my-reviewer[bot]'], triggers: ['@my-reviewer review'] });
+    expect(botByLogin('My-Reviewer[bot]')?.id).toBe('custom:my-reviewer[bot]');
+    expect(botTitle('custom:my-reviewer[bot]', 'my-reviewer[bot]')).toBe('My Reviewer');
+    expect(allReviewBots()).toHaveLength(REVIEW_BOTS.length + 1);
+    expect(rerunTriggerFor('custom:my-reviewer[bot]')).toBe('@my-reviewer review');
+    useCustomBots([]);
+    expect(botById('custom:my-reviewer[bot]')).toBeNull();
+    expect(allReviewBots()).toBe(REVIEW_BOTS);
+  });
+
+  it('run from their check alone, with no line of the reader’s', () => {
+    useCustomBots([MY_REVIEWER]);
+    expect(verdictsFrom([check()], [], HEAD, [], T0)).toEqual([
+      expect.objectContaining({ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]', verdict: 'running' }),
+    ]);
+    const earlier: BotComment = { author: 'my-reviewer[bot]', body: 'Found 2 issues in this change.', anchor: 'issuecomment-1', createdAt: at(-60) };
+    expect(verdictsFrom([check({ startedAt: at(-1) })], [earlier], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+    expect(botForCheck('Internal code review')?.id).toBe('custom:my-reviewer[bot]');
+  });
+
+  it('read a person’s trigger as a request, whether or not it may be offered', () => {
+    const ask: BotComment = { author: 'octocat', body: '@my-reviewer review', anchor: 'issuecomment-2', createdAt: at(-1) };
+    useCustomBots([MY_REVIEWER], { offered: false });
+    expect(isTriggerComment(ask.body)).toBe(true);
+    expect(botsTriggeredBy(ask.body)).toEqual([{ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]' }]);
+    expect(verdictsFrom([], [ask], HEAD, [], T0)[0]).toMatchObject({ id: 'custom:my-reviewer[bot]', verdict: 'running' });
+    // Offering one posts a comment in the reader's name: not until the reader allows the repository's config.
+    expect(rerunTriggerFor('custom:my-reviewer[bot]')).toBeNull();
+  });
+
+  it('leave a registry bot to the registry, its checks joining the rules', () => {
+    useCustomBots([{ login: 'coderabbitai[bot]', checks: ['Enterprise review'], triggers: ['@coderabbitai please'] }]);
+    expect(botById('custom:coderabbitai[bot]')).toBeNull();
+    expect(botByLogin('coderabbitai[bot]')?.id).toBe('coderabbit');
+    expect(botForCheck('Enterprise review')).toMatchObject({ id: 'coderabbit', login: 'coderabbitai[bot]' });
+    expect(customBotCheckRules()).toEqual([{ label: 'coderabbitai[bot]', check: 'Enterprise review' }]);
+  });
+});

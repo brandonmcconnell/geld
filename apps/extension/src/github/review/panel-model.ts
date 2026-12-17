@@ -4,13 +4,14 @@
  */
 
 import type { BotVerdictRecord, GeldPrMeta, RawComment, ReviewItem, ReviewItemStatus, ReviewerRecord, ReviewerState } from '@geld/review';
+import type { CustomBotSpec } from '@geld/core';
 import { normalizeAvatarSrc } from './crawler';
-import { botAppAvatar, botByAppSlug, botByCheckName, botById, botByTrigger, botTitle, isOpenStatus, rerunTriggerFor, REVIEW_BOTS, threadCounts } from '@geld/review';
+import { allReviewBots, botAppAvatar, botByAppSlug, botByCheckName, botById, botByTrigger, botTitle, isOpenStatus, rerunTriggerFor, threadCounts } from '@geld/review';
 
 /**
  * How Geld knows a bot is available on this pull request, best first:
  * `seen` on the page itself, `declared` by the repository's `.github/geld.yml`
- * (`reviewBots`), `configured` by one of the bot's own config files in the
+ * (`reviewBots`, or `customBots` for a bot of its own), `configured` by one of the bot's own config files in the
  * repository, or `other`: in the registry, with no sign of it here.
  */
 export type BotPresence = 'seen' | 'declared' | 'configured' | 'other';
@@ -40,9 +41,13 @@ export interface RepoBotsHint {
    * is not in use, `'loading'` while a config in use is still being read: Apply waits then, so it never resolves against it.
    */
   readonly resolveOnFix: boolean | null | 'loading';
+  /** The review bots of its own the repository and its organisation declare (`customBots`), read whatever the reader decided. */
+  readonly customBots: readonly CustomBotSpec[];
+  /** Whether those bots' triggers may be offered: only once the reader allows the repository's config (`ReviewBot.offered`). */
+  readonly customOffered: boolean;
 }
 
-export const NO_REPO_BOTS: RepoBotsHint = { declared: null, configured: new Map(), apiTriggers: new Map(), resolveOnFix: null };
+export const NO_REPO_BOTS: RepoBotsHint = { declared: null, configured: new Map(), apiTriggers: new Map(), resolveOnFix: null, customBots: [], customOffered: false };
 
 /** The comment that asks bot `id` to run here: the Geld workflow's command where it applies, else the bot's own trigger. */
 export function triggerFor(id: string, hint: RepoBotsHint): string | null {
@@ -114,14 +119,15 @@ export function requestableBots(meta: GeldPrMeta, doc: ParentNode, comments: rea
     const bot = botByTrigger(comment.body);
     if (bot !== null) add(bot.id, bot.logins[0] ?? `${bot.id}[bot]`, null);
   }
-  for (const bot of REVIEW_BOTS) {
+  for (const bot of allReviewBots()) {
     if (found.has(bot.id)) continue;
     const trigger = triggerFor(bot.id, hint);
     if (trigger === null) continue;
     const login = bot.logins[0] ?? `${bot.id}[bot]`;
     const configFile = hint.configured.get(bot.id);
     const iconSrc = botAppAvatar(bot);
-    if (hint.declared?.includes(bot.id) === true) found.set(bot.id, { id: bot.id, label: botTitle(bot.id, login), trigger, iconSrc, presence: 'declared' });
+    // A custom bot is only ever registered because the repository declares it.
+    if (hint.declared?.includes(bot.id) === true || bot.id.startsWith('custom:')) found.set(bot.id, { id: bot.id, label: botTitle(bot.id, login), trigger, iconSrc, presence: 'declared' });
     else if (configFile !== undefined) found.set(bot.id, { id: bot.id, label: botTitle(bot.id, login), trigger, iconSrc, presence: 'configured', configFile });
     else found.set(bot.id, { id: bot.id, label: botTitle(bot.id, login), trigger, iconSrc, presence: 'other' });
   }

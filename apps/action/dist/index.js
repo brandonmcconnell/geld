@@ -11460,6 +11460,45 @@ function checkReviewBots(issues, path, value, knownBots) {
     if (knownBots !== null && !knownBots.includes(entry2)) issues.push({ path: at, message: `"${entry2}" is not a review bot Geld knows.${allowed}` });
   });
 }
+function checkTextList(issues, path, value, what) {
+  if (value === void 0) return;
+  const entries = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(entries)) {
+    issues.push({ path, message: `Expected a ${what} or a list of them, got ${describeValue(value)}.` });
+    return;
+  }
+  entries.forEach((entry2, index) => {
+    const at = typeof value === "string" ? path : `${path}[${index}]`;
+    if (typeof entry2 !== "string" || entry2.trim() === "") issues.push({ path: at, message: `Expected a ${what}, got ${describeValue(entry2)}.` });
+    else if (/[\r\n]/.test(entry2)) issues.push({ path: at, message: `A ${what} is one line.` });
+  });
+}
+function checkCustomBots(issues, path, value) {
+  if (value === void 0) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path, message: `Expected a list of bots, each with a \`login\`, got ${describeValue(value)}.` });
+    return;
+  }
+  const seen = /* @__PURE__ */ new Set();
+  value.forEach((entry2, index) => {
+    const at = `${path}[${index}]`;
+    if (!isRecord8(entry2)) {
+      issues.push({ path: at, message: `Expected a bot with a \`login\`, like { login: "my-reviewer[bot]" }, got ${describeValue(entry2)}.` });
+      return;
+    }
+    if (typeof entry2.login !== "string" || entry2.login.trim() === "") issues.push({ path: `${at}.login`, message: `Expected the bot's login, like "my-reviewer[bot]".` });
+    else {
+      const login = entry2.login.trim().replace(/^@/, "");
+      const problem = login.includes("*") ? `"${login}" is a pattern; name the bot's login exactly.` : authorRuleProblem(login);
+      if (problem !== null) issues.push({ path: `${at}.login`, message: problem });
+      else if (seen.has(login.toLowerCase())) issues.push({ path: `${at}.login`, message: `"${login}" is already listed.` });
+      seen.add(login.toLowerCase());
+    }
+    if (entry2.name !== void 0 && (typeof entry2.name !== "string" || entry2.name.trim() === "")) issues.push({ path: `${at}.name`, message: `Expected a name to show, got ${describeValue(entry2.name)}.` });
+    checkTextList(issues, `${at}.checks`, entry2.checks, "check name");
+    checkTextList(issues, `${at}.triggers`, entry2.triggers, "trigger comment");
+  });
+}
 function collectRepoConfigIssues(value, catalog = BUNDLED_CATALOG, path = "$", knownBots = null) {
   const issues = [];
   if (value === null || value === void 0) return issues;
@@ -11481,6 +11520,7 @@ function collectRepoConfigIssues(value, catalog = BUNDLED_CATALOG, path = "$", k
   checkCategoryPatterns(issues, at("categoryPatterns"), value.categoryPatterns);
   checkCustomCategories(issues, at("customCategories"), value.customCategories);
   checkReviewBots(issues, at("reviewBots"), value.reviewBots, knownBots);
+  checkCustomBots(issues, at("customBots"), value.customBots);
   if (value.review !== void 0) {
     if (!isRecord8(value.review)) issues.push({ path: at("review"), message: `Expected a mapping with \`ai\` or \`resolveOnFix\`, got ${describeValue(value.review)}.` });
     else {
@@ -11496,6 +11536,22 @@ function reviewBotsOf(value) {
   const ids = [];
   for (const entry2 of value.reviewBots) if (typeof entry2 === "string" && !ids.includes(entry2)) ids.push(entry2);
   return ids;
+}
+function textListOf(value) {
+  const entries = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  return entries.flatMap((entry2) => typeof entry2 === "string" && entry2.trim() !== "" ? [entry2.trim()] : []);
+}
+function customBotsOf(value) {
+  if (!Array.isArray(value.customBots)) return [];
+  const bots = [];
+  for (const entry2 of value.customBots) {
+    if (!isRecord8(entry2) || typeof entry2.login !== "string") continue;
+    const login = entry2.login.trim().replace(/^@/, "");
+    if (bots.some((bot) => bot.login.toLowerCase() === login.toLowerCase())) continue;
+    const name = typeof entry2.name === "string" && entry2.name.trim() !== "" ? entry2.name.trim() : null;
+    bots.push({ login, ...name === null ? {} : { name }, checks: textListOf(entry2.checks), triggers: textListOf(entry2.triggers) });
+  }
+  return bots;
 }
 function parseRepoConfig(text, catalog = BUNDLED_CATALOG, knownBots = null) {
   const doc = (0, import_yaml.parseDocument)(text, { prettyErrors: true, uniqueKeys: true, logLevel: "error" });
@@ -11528,6 +11584,7 @@ function parseRepoConfig(text, catalog = BUNDLED_CATALOG, knownBots = null) {
       categoryPatterns: normalized.categoryPatterns,
       customCategories: normalized.customCategories,
       reviewBots: reviewBotsOf(value),
+      customBots: customBotsOf(value),
       ...issueTracker ? { issueTracker } : {},
       ...reviewPolicyOf(value.review)
     }
@@ -11542,12 +11599,23 @@ function reviewPolicyOf(value) {
   return Object.keys(review).length === 0 ? {} : { review };
 }
 function isEmptyRepoConfig(config2) {
-  return Object.keys(config2.categories).length === 0 && Object.keys(config2.groups).length === 0 && Object.values(config2.categoryPatterns).every((lines2) => lines2 === void 0 || lines2.length === 0) && config2.customCategories.length === 0 && config2.reviewBots.length === 0 && config2.review === void 0 && config2.issueTracker === void 0;
+  return Object.keys(config2.categories).length === 0 && Object.keys(config2.groups).length === 0 && Object.values(config2.categoryPatterns).every((lines2) => lines2 === void 0 || lines2.length === 0) && config2.customCategories.length === 0 && config2.reviewBots.length === 0 && config2.customBots.length === 0 && config2.review === void 0 && config2.issueTracker === void 0;
 }
 function declaredReviewBots(configs) {
   const ids = [];
   for (const config2 of configs) for (const id of config2.reviewBots) if (!ids.includes(id)) ids.push(id);
   return ids;
+}
+function declaredCustomBots(configs) {
+  const bots = [];
+  for (const config2 of configs) {
+    for (const bot of config2.customBots) {
+      const index = bots.findIndex((existing) => existing.login.toLowerCase() === bot.login.toLowerCase());
+      if (index < 0) bots.push(bot);
+      else bots[index] = bot;
+    }
+  }
+  return bots;
 }
 function repoResolvesOnFix(configs) {
   let said = null;
@@ -11613,7 +11681,8 @@ function describeRepoConfig(config2) {
   if (groups > 0) parts2.push(`${groups} ${groups === 1 ? "group" : "groups"}`);
   const patterns = Object.values(config2.categoryPatterns).reduce((sum, lines2) => sum + (lines2?.length ?? 0), 0) + config2.customCategories.reduce((sum, custom2) => sum + custom2.patterns.length, 0);
   if (patterns > 0) parts2.push(`${patterns} ${patterns === 1 ? "pattern" : "patterns"}`);
-  if (config2.reviewBots.length > 0) parts2.push(`${config2.reviewBots.length} review ${config2.reviewBots.length === 1 ? "bot" : "bots"}`);
+  const bots = config2.reviewBots.length + config2.customBots.length;
+  if (bots > 0) parts2.push(`${bots} review ${bots === 1 ? "bot" : "bots"}`);
   if (config2.review?.resolveOnFix === false) parts2.push("fixes leave threads open");
   return parts2.length === 0 ? "no changes" : parts2.join(", ");
 }
@@ -11625,12 +11694,13 @@ var init_repo_config = __esm({
     import_yaml = __toESM(require_dist(), 1);
     init_categories();
     init_settings();
+    init_pr_authors();
     init_settings_validate();
     REPO_CONFIG_PATH = ".github/geld.yml";
     ORG_CONFIG_REPO = ".github";
     ORG_CONFIG_PATHS = ["geld.yml", ".github/geld.yml"];
-    EMPTY_REPO_CONFIG = { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [] };
-    ALLOWED_KEYS = ["version", "categories", "groups", "categoryPatterns", "customCategories", "reviewBots", "review", "issueTracker"];
+    EMPTY_REPO_CONFIG = { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [], customBots: [] };
+    ALLOWED_KEYS = ["version", "categories", "groups", "categoryPatterns", "customCategories", "reviewBots", "customBots", "review", "issueTracker"];
     BOT_ID = /^[a-z][a-z0-9-]*$/;
     PERSONAL_KEYS = [
       "enabled",
@@ -12217,7 +12287,8 @@ var init_settings_schema = __esm({
             placeholder: "my-reviewer[bot]",
             syntax: [
               "A login as GitHub shows it: `my-bot[bot]`. Built-in bots do not need to be listed.",
-              "`*` is allowed the same way as hidden authors. Lines starting with `#` are comments."
+              "`*` is allowed the same way as hidden authors. Lines starting with `#` are comments.",
+              "For a bot the whole team uses, declare it in the repository or organization `.github/geld.yml` under `customBots` instead, with its checks and triggers. This list is for bots only you follow."
             ],
             saveLabel: "Save bots"
           },
@@ -12231,6 +12302,7 @@ var init_settings_schema = __esm({
             placeholder: "my-reviewer[bot]: Internal code review",
             syntax: [
               "One bot per line, its login then the check: `my-reviewer[bot]: Internal code review`. The bot needs no line in Extra review bots.",
+              "A bot declared under `customBots` in the repository or organization `.github/geld.yml` brings its checks with it, for everyone.",
               "Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments."
             ],
             saveLabel: "Save checks"
@@ -12607,6 +12679,7 @@ __export(src_exports, {
   customCategoryById: () => customCategoryById,
   customCategoryId: () => customCategoryId,
   decideRepo: () => decideRepo,
+  declaredCustomBots: () => declaredCustomBots,
   declaredReviewBots: () => declaredReviewBots,
   describeAdvancedSettings: () => describeAdvancedSettings,
   describeRepoConfig: () => describeRepoConfig,
@@ -32681,18 +32754,45 @@ var LOGIN_INDEX = /* @__PURE__ */ new Map();
 for (const bot of REVIEW_BOTS) {
   for (const login of bot.logins) LOGIN_INDEX.set(login.toLowerCase(), bot);
 }
+var customBots = [];
+var customLogins = /* @__PURE__ */ new Map();
+var customRules = [];
+var customKey = "";
+function customBotId(login) {
+  return `custom:${login.toLowerCase()}`;
+}
+function useCustomBots(specs, options = {}) {
+  const offered = options.offered !== false;
+  const key = JSON.stringify([specs, offered]);
+  if (key === customKey) return;
+  customKey = key;
+  customBots = specs.flatMap((spec) => {
+    if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
+    const bot = { id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ""), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] };
+    return [offered ? bot : { ...bot, offered: false }];
+  });
+  customLogins = /* @__PURE__ */ new Map();
+  for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
+  customRules = specs.flatMap((spec) => spec.checks.map((check2) => ({ label: spec.login, check: check2 })));
+}
+function allReviewBots() {
+  return customBots.length === 0 ? REVIEW_BOTS : [...REVIEW_BOTS, ...customBots];
+}
+function customBotCheckRules() {
+  return customRules;
+}
 function botById(id) {
-  return REVIEW_BOTS.find((bot) => bot.id === id) ?? null;
+  return REVIEW_BOTS.find((bot) => bot.id === id) ?? customBots.find((bot) => bot.id === id) ?? null;
 }
 function botByLogin(login) {
-  return LOGIN_INDEX.get(login.toLowerCase()) ?? null;
+  return LOGIN_INDEX.get(login.toLowerCase()) ?? customLogins.get(login.toLowerCase()) ?? null;
 }
 function botByCheckName(name) {
   const lower = name.toLowerCase();
   return REVIEW_BOTS.find((bot) => bot.checkNames.some((check2) => lower.includes(check2.toLowerCase())) && !(bot.notCheckNames ?? []).some((check2) => lower.includes(check2.toLowerCase()))) ?? null;
 }
 function botForCheck(name, rules = []) {
-  const rule = checkRuleFor(rules, name);
+  const rule = checkRuleFor(customRules.length === 0 ? rules : [...rules, ...customRules], name);
   if (rule !== null) {
     const known = botByLogin(rule.label);
     return known === null ? { id: `custom:${rule.label.toLowerCase()}`, login: rule.label } : { ...known, login: rule.label };
@@ -33198,7 +33298,7 @@ function withOptionalCount(base, parsed) {
 function reviewBotIdFor(login, extraLogins) {
   const known = botByLogin(login);
   if (known !== null) return known.id;
-  return extraLogins.some((entry2) => entry2.toLowerCase() === login.toLowerCase()) ? `custom:${login.toLowerCase()}` : null;
+  return extraLogins.some((entry2) => entry2.toLowerCase() === login.toLowerCase()) ? customBotId(login) : null;
 }
 function commandReply(body) {
   const text = body.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/[`*_>~#]/g, "").replace(/\s+/g, " ").trim();
@@ -33244,7 +33344,7 @@ function checkFindingCount(check2) {
   return match?.[1] === void 0 ? null : Number.parseInt(match[1], 10);
 }
 function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.now(), options = {}) {
-  const checkRules = options.botChecks ?? [];
+  const checkRules = [...options.botChecks ?? [], ...customBotCheckRules()];
   const extraLogins = withCheckLogins(readerLogins, checkRules);
   const byId = /* @__PURE__ */ new Map();
   const checkVerdict = /* @__PURE__ */ new Map();
@@ -33635,7 +33735,7 @@ function botsTriggeredBy(body, extraLogins = []) {
   }
   const text = ` ${plainTrigger(body)} `;
   const out = [];
-  for (const bot of REVIEW_BOTS) {
+  for (const bot of allReviewBots()) {
     if (bot.triggers.some((trigger) => text.includes(` ${trigger.toLowerCase()} `) || text.includes(` ${trigger.toLowerCase()}.`) || text.includes(` ${trigger.toLowerCase()}!`))) {
       out.push({ id: bot.id, login: bot.logins[0] ?? bot.id });
     }
@@ -33671,7 +33771,7 @@ function isTriggerComment(body, extraLogins = []) {
   return isTriggerSequence(body, extraLogins);
 }
 function knownTriggers(extraLogins) {
-  const list2 = REVIEW_BOTS.flatMap((bot) => bot.triggers.map((trigger) => trigger.toLowerCase()));
+  const list2 = allReviewBots().flatMap((bot) => bot.triggers.map((trigger) => trigger.toLowerCase()));
   for (const login of extraLogins) list2.push(`@${login.replace(/\[bot\]$/i, "").toLowerCase()}`);
   return [...new Set(list2)].sort((a, b) => b.length - a.length);
 }
@@ -33692,7 +33792,7 @@ function isTriggerSequence(body, extraLogins) {
 function isSingleTrigger(body, extraLogins) {
   const text = plainTrigger(body).replace(/[.!]+$/, "");
   if (text === "" || text.length > 60) return false;
-  for (const bot of REVIEW_BOTS) {
+  for (const bot of allReviewBots()) {
     if (bot.triggers.some((trigger) => trigger.toLowerCase() === text)) return true;
   }
   for (const login of extraLogins) {
@@ -33702,7 +33802,7 @@ function isSingleTrigger(body, extraLogins) {
   if (!GENERIC_TRIGGER.test(text)) return false;
   const handle = /^@([\w-]+)/.exec(text)?.[1];
   if (handle === void 0) return true;
-  return REVIEW_BOTS.some((bot) => bot.triggers.some((trigger) => trigger.toLowerCase().startsWith(`@${handle}`)) || bot.logins.some((login) => login.toLowerCase().startsWith(handle)));
+  return allReviewBots().some((bot) => bot.triggers.some((trigger) => trigger.toLowerCase().startsWith(`@${handle}`)) || bot.logins.some((login) => login.toLowerCase().startsWith(handle)));
 }
 
 // ../../packages/review/src/run-status.ts
@@ -35921,19 +36021,23 @@ function shouldSkipSelfEdit(event) {
   if (event.commentAuthor !== "github-actions[bot]" && event.commentAuthor !== "geld[bot]") return false;
   return event.commentBody !== null && looksLikeSummaryBody(event.commentBody);
 }
-async function repositoryTracker(client, owner, repo) {
+async function repositoryConfigs(client, owner, repo) {
   const { createApiTransport: createApiTransport2 } = await Promise.resolve().then(() => (init_src2(), src_exports2));
   const { parseRepoConfig: parseRepoConfig2 } = await Promise.resolve().then(() => (init_src(), src_exports));
   const api2 = createApiTransport2({ baseUrl: "https://api.github.com/", source: { get: async () => ({ status: "ok", token: client.token, refreshed: false }) }, fetch: client.fetch });
-  for (const [name, path] of [[repo, ".github/geld.yml"], [".github", "geld.yml"]]) {
-    if (!name || !path) continue;
-    const r = await api2.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`, { text: true, accept: "application/vnd.github.raw+json" });
-    if (r.ok && typeof r.value === "string") {
-      const parsed = parseRepoConfig2(r.value);
-      if (parsed.ok && parsed.config.issueTracker) return parsed.config.issueTracker;
-    }
+  const configs = [];
+  const sources = [[".github", "geld.yml"], [repo, ".github/geld.yml"]];
+  for (const [name, path] of sources) {
+    if (!name) continue;
+    const result = await api2.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`, { text: true, accept: "application/vnd.github.raw+json" });
+    if (!result.ok || typeof result.value !== "string") continue;
+    const parsed = parseRepoConfig2(result.value);
+    if (parsed.ok) configs.push(parsed.config);
   }
-  return null;
+  return configs;
+}
+function repositoryTracker(configs) {
+  return [...configs].reverse().find((config2) => config2.issueTracker !== void 0)?.issueTracker ?? null;
 }
 async function trackerStates(client, references) {
   const api2 = createApiTransport({ baseUrl: "https://api.github.com/", source: { get: async () => ({ status: "ok", token: client.token, refreshed: false }) }, fetch: client.fetch });
@@ -36150,7 +36254,9 @@ async function run(env = process.env, fetchImpl = fetch) {
   const previous = existing?.meta ?? null;
   const laterPaths = previous !== null && previous.headSha.toLowerCase() !== loaded.headSha.toLowerCase() ? await filesChangedBetween(client, event.owner, event.repo, previous.headSha, loaded.headSha) : [];
   const pr = { ...loaded, changedPaths: laterPaths };
-  const tracker = await repositoryTracker(client, event.owner, event.repo);
+  const configs = await repositoryConfigs(client, event.owner, event.repo);
+  useCustomBots(declaredCustomBots(configs));
+  const tracker = repositoryTracker(configs);
   const recognizedTickets = recognizeTickets(`${loaded.title ?? ""}
 ${loaded.body ?? ""}
 ${loaded.headBranch ?? ""}`, { provider: "github", host: "github.com", owner: event.owner, repo: event.repo }, tracker);

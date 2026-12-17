@@ -6,6 +6,7 @@ import { BUNDLED_CATALOG, CATEGORY_IDS, catalogGroupKeys, isCategoryId, isCustom
 import type { GeldSettings } from './settings';
 import { normalizeSettings } from './settings';
 import type { SettingsIssue } from './settings-validate';
+import { authorRuleProblem } from './pr-authors';
 import { checkBooleanMap, checkCategoryPatterns, checkCustomCategories, describeValue, isRecord } from './settings-validate';
 
 /**
@@ -20,7 +21,8 @@ import { checkBooleanMap, checkCategoryPatterns, checkCustomCategories, describe
  * checks it, plus one key of the repository's own: `reviewBots`, the review
  * bots installed on it (ids from `@geld/review`'s registry, passed in by the
  * caller as `knownBots`), so the "Request a review" menu can offer them on a
- * pull request none of them has run on yet. Personal settings (`enabled`,
+ * pull request none of them has run on yet, and `customBots`, bots of its own
+ * the registry does not know (see {@link CustomBotSpec}). Personal settings (`enabled`,
  * `repoRules`, layout, …) have no place in a repository config and are
  * reported as problems.
  *
@@ -37,20 +39,36 @@ export const REPO_CONFIG_PATH = '.github/geld.yml';
 export const ORG_CONFIG_REPO = '.github';
 export const ORG_CONFIG_PATHS: readonly string[] = ['geld.yml', '.github/geld.yml'];
 
+/**
+ * A review bot the repository runs that Geld's registry does not know (a private or internal one): its login, what to
+ * call it, the checks that track its review and the comments that ask it to run.
+ */
+export interface CustomBotSpec {
+  readonly login: string;
+  /** What to call it; the login without `[bot]` when unset. */
+  readonly name?: string;
+  /** Check names that track its review, matched as the reader's `reviewBotChecks` are (`*` for any run, case ignored). */
+  readonly checks: readonly string[];
+  /** Comments that ask it to run, the first offered by Request a review and Rerun. */
+  readonly triggers: readonly string[];
+}
+
 /** The part of a settings document a repository is allowed to provide, plus what it declares about itself. */
 export interface RepoConfig extends Pick<GeldSettings, 'categories' | 'groups' | 'categoryPatterns' | 'customCategories'> {
   /** Review bots installed on the repository, by registry id (`bugbot`, `coderabbit`, …), in the file's order. */
   readonly reviewBots: readonly string[];
+  /** Review bots of the repository's own, in the file's order, each login once. */
+  readonly customBots: readonly CustomBotSpec[];
   /** `ai`: whether AI review may run (the dashboard reads it). `resolveOnFix`: whether a triage fix resolves its threads, as the setting of that name. */
   readonly review?: { readonly ai?: boolean; readonly resolveOnFix?: boolean };
   readonly issueTracker?: IssueTrackerConfig;
 }
 
-export const EMPTY_REPO_CONFIG: RepoConfig = { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [] };
+export const EMPTY_REPO_CONFIG: RepoConfig = { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [], customBots: [] };
 
 export type RepoConfigParse = { readonly ok: true; readonly config: RepoConfig } | { readonly ok: false; readonly issues: readonly SettingsIssue[] };
 
-const ALLOWED_KEYS = ['version', 'categories', 'groups', 'categoryPatterns', 'customCategories', 'reviewBots', 'review', 'issueTracker'] as const;
+const ALLOWED_KEYS = ['version', 'categories', 'groups', 'categoryPatterns', 'customCategories', 'reviewBots', 'customBots', 'review', 'issueTracker'] as const;
 
 /** The shape of a bot id: the registry's ids are lowercase words with dashes. */
 const BOT_ID = /^[a-z][a-z0-9-]*$/;
@@ -121,6 +139,52 @@ function checkReviewBots(issues: SettingsIssue[], path: string, value: unknown, 
   });
 }
 
+/** A string or a list of strings, each non-empty and on one line: a bot's checks or triggers. */
+function checkTextList(issues: SettingsIssue[], path: string, value: unknown, what: string): void {
+  if (value === undefined) return;
+  const entries = typeof value === 'string' ? [value] : value;
+  if (!Array.isArray(entries)) {
+    issues.push({ path, message: `Expected a ${what} or a list of them, got ${describeValue(value)}.` });
+    return;
+  }
+  entries.forEach((entry: unknown, index) => {
+    const at = typeof value === 'string' ? path : `${path}[${index}]`;
+    if (typeof entry !== 'string' || entry.trim() === '') issues.push({ path: at, message: `Expected a ${what}, got ${describeValue(entry)}.` });
+    else if (/[\r\n]/.test(entry)) issues.push({ path: at, message: `A ${what} is one line.` });
+  });
+}
+
+/**
+ * `customBots`: a list of mappings, each with the bot's `login` and optionally its `name`, `checks` and `triggers`.
+ * Keys an entry has beyond these are left for a newer Geld (as unknown top-level keys are).
+ */
+function checkCustomBots(issues: SettingsIssue[], path: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    issues.push({ path, message: `Expected a list of bots, each with a \`login\`, got ${describeValue(value)}.` });
+    return;
+  }
+  const seen = new Set<string>();
+  value.forEach((entry: unknown, index) => {
+    const at = `${path}[${index}]`;
+    if (!isRecord(entry)) {
+      issues.push({ path: at, message: `Expected a bot with a \`login\`, like { login: "my-reviewer[bot]" }, got ${describeValue(entry)}.` });
+      return;
+    }
+    if (typeof entry.login !== 'string' || entry.login.trim() === '') issues.push({ path: `${at}.login`, message: 'Expected the bot\'s login, like "my-reviewer[bot]".' });
+    else {
+      const login = entry.login.trim().replace(/^@/, '');
+      const problem = login.includes('*') ? `"${login}" is a pattern; name the bot's login exactly.` : authorRuleProblem(login);
+      if (problem !== null) issues.push({ path: `${at}.login`, message: problem });
+      else if (seen.has(login.toLowerCase())) issues.push({ path: `${at}.login`, message: `"${login}" is already listed.` });
+      seen.add(login.toLowerCase());
+    }
+    if (entry.name !== undefined && (typeof entry.name !== 'string' || entry.name.trim() === '')) issues.push({ path: `${at}.name`, message: `Expected a name to show, got ${describeValue(entry.name)}.` });
+    checkTextList(issues, `${at}.checks`, entry.checks, 'check name');
+    checkTextList(issues, `${at}.triggers`, entry.triggers, 'trigger comment');
+  });
+}
+
 /**
  * Every problem in a parsed repository config. Unknown keys are ignored (a
  * newer Geld may understand more), personal settings are reported.
@@ -146,6 +210,7 @@ export function collectRepoConfigIssues(value: unknown, catalog: Catalog = BUNDL
   checkCategoryPatterns(issues, at('categoryPatterns'), value.categoryPatterns);
   checkCustomCategories(issues, at('customCategories'), value.customCategories);
   checkReviewBots(issues, at('reviewBots'), value.reviewBots, knownBots);
+  checkCustomBots(issues, at('customBots'), value.customBots);
   if (value.review !== undefined) {
     if (!isRecord(value.review)) issues.push({ path: at('review'), message: `Expected a mapping with \`ai\` or \`resolveOnFix\`, got ${describeValue(value.review)}.` });
     else {
@@ -163,6 +228,25 @@ function reviewBotsOf(value: Record<string, unknown>): readonly string[] {
   const ids: string[] = [];
   for (const entry of value.reviewBots) if (typeof entry === 'string' && !ids.includes(entry)) ids.push(entry);
   return ids;
+}
+
+function textListOf(value: unknown): readonly string[] {
+  const entries = typeof value === 'string' ? [value] : Array.isArray(value) ? value : [];
+  return entries.flatMap((entry: unknown) => (typeof entry === 'string' && entry.trim() !== '' ? [entry.trim()] : []));
+}
+
+/** The `customBots` list of a validated document. */
+function customBotsOf(value: Record<string, unknown>): readonly CustomBotSpec[] {
+  if (!Array.isArray(value.customBots)) return [];
+  const bots: CustomBotSpec[] = [];
+  for (const entry of value.customBots) {
+    if (!isRecord(entry) || typeof entry.login !== 'string') continue;
+    const login = entry.login.trim().replace(/^@/, '');
+    if (bots.some((bot) => bot.login.toLowerCase() === login.toLowerCase())) continue;
+    const name = typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name.trim() : null;
+    bots.push({ login, ...(name === null ? {} : { name }), checks: textListOf(entry.checks), triggers: textListOf(entry.triggers) });
+  }
+  return bots;
 }
 
 /**
@@ -200,6 +284,7 @@ export function parseRepoConfig(text: string, catalog: Catalog = BUNDLED_CATALOG
       categoryPatterns: normalized.categoryPatterns,
       customCategories: normalized.customCategories,
       reviewBots: reviewBotsOf(value),
+      customBots: customBotsOf(value),
       ...(issueTracker?{issueTracker}:{}),
       ...reviewPolicyOf(value.review),
     },
@@ -222,7 +307,7 @@ export function isEmptyRepoConfig(config: RepoConfig): boolean {
     Object.keys(config.groups).length === 0 &&
     Object.values(config.categoryPatterns).every((lines) => lines === undefined || lines.length === 0) &&
     config.customCategories.length === 0 &&
-    config.reviewBots.length === 0 && config.review === undefined && config.issueTracker === undefined
+    config.reviewBots.length === 0 && config.customBots.length === 0 && config.review === undefined && config.issueTracker === undefined
   );
 }
 
@@ -231,6 +316,19 @@ export function declaredReviewBots(configs: readonly RepoConfig[]): readonly str
   const ids: string[] = [];
   for (const config of configs) for (const id of config.reviewBots) if (!ids.includes(id)) ids.push(id);
   return ids;
+}
+
+/** The custom bots every config in `configs` declares, by login: the repository's entry replaces its organisation's. */
+export function declaredCustomBots(configs: readonly RepoConfig[]): readonly CustomBotSpec[] {
+  const bots: CustomBotSpec[] = [];
+  for (const config of configs) {
+    for (const bot of config.customBots) {
+      const index = bots.findIndex((existing) => existing.login.toLowerCase() === bot.login.toLowerCase());
+      if (index < 0) bots.push(bot);
+      else bots[index] = bot;
+    }
+  }
+  return bots;
 }
 
 /** What the configs say about resolving a triage fix's threads, the repository's word over its organisation's; `null` when none says. */
@@ -324,7 +422,8 @@ export function describeRepoConfig(config: RepoConfig): string {
   if (groups > 0) parts.push(`${groups} ${groups === 1 ? 'group' : 'groups'}`);
   const patterns = Object.values(config.categoryPatterns).reduce((sum, lines) => sum + (lines?.length ?? 0), 0) + config.customCategories.reduce((sum, custom) => sum + custom.patterns.length, 0);
   if (patterns > 0) parts.push(`${patterns} ${patterns === 1 ? 'pattern' : 'patterns'}`);
-  if (config.reviewBots.length > 0) parts.push(`${config.reviewBots.length} review ${config.reviewBots.length === 1 ? 'bot' : 'bots'}`);
+  const bots = config.reviewBots.length + config.customBots.length;
+  if (bots > 0) parts.push(`${bots} review ${bots === 1 ? 'bot' : 'bots'}`);
   if (config.review?.resolveOnFix === false) parts.push('fixes leave threads open');
   return parts.length === 0 ? 'no changes' : parts.join(', ');
 }

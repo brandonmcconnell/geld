@@ -605,6 +605,7 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
         syntax: [
           'A login as GitHub shows it: `my-bot[bot]`. Built-in bots do not need to be listed.',
           '`*` is allowed the same way as hidden authors. Lines starting with `#` are comments.',
+          'For a bot the whole team uses, declare it in the repository or organization `.github/geld.yml` under `customBots` instead, with its checks and triggers. This list is for bots only you follow.',
         ],
         saveLabel: 'Save bots',
       },
@@ -618,6 +619,7 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
         placeholder: 'my-reviewer[bot]: Internal code review',
         syntax: [
           'One bot per line, its login then the check: `my-reviewer[bot]: Internal code review`. The bot needs no line in Extra review bots.',
+          'A bot declared under `customBots` in the repository or organization `.github/geld.yml` brings its checks with it, for everyone.',
           'Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments.',
         ],
         saveLabel: 'Save checks',
