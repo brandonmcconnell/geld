@@ -150,7 +150,7 @@ describe("the counts' narrow-screen copy", () => {
 });
 
 /** The new page's header: GitHub's counts beside the branch names, the tab row's wrapper empty, and its bar over the page. */
-function overview(slot: string, stuck = false): { branches: Element; tabs: Element; bar: Element } {
+function overview(slot: string, stuck = false, wrapper = true): { branches: Element; tabs: Element; bar: Element } {
   document.body.innerHTML = `
     <div data-testid="diff-comparison-viewer-sticky-header-slot" class="StickyHeaderSlotPersistent__x">
       <div data-testid="diff-comparison-viewer-sticky-header-bar"><div class="miniHeaderInner__x">
@@ -162,7 +162,7 @@ function overview(slot: string, stuck = false): { branches: Element; tabs: Eleme
     <div data-component="PageHeader">
       <div data-component="PageHeader.Description"><div class="branchGroup__x"><div class="branches__x">main ← topic</div>${slot}</div></div>
       <div class="prc-PageHeader-Navigation--uLav">
-        <div class="rightContentWrapper__DE7XPN reducedTopPadding__x"></div>
+        ${wrapper ? '<div class="rightContentWrapper__DE7XPN reducedTopPadding__x"></div>' : ''}
         <div class="flex-auto"><nav class="prc-UnderlineNav-UnderlineWrapper-x"><a id="prs-files-anchor-tab" href="/o/r/pull/1/changes">Files changed</a></nav></div>
       </div>
     </div>`;
@@ -216,6 +216,18 @@ describe('syncCountsStandIn on the new page', () => {
     expect(counts?.parentElement).toBe(tabs);
     expect(branches.querySelector(`[${ATTR_COUNTS_STAND_IN}]`)).toBeNull();
     expect(findHeaderStatGroups().map((group) => isCountsStandIn(group.host))).toEqual([true]);
+  });
+
+  it('stands in a box of its own at the end of the tab row once GitHub renders no counts wrapper there (Dec 2026)', () => {
+    overview(REAL_COUNTS, false, false);
+    expect(syncCountsStandIn(ZERO)).toBe(true);
+    const counts = document.querySelector(`[${ATTR_COUNTS_STAND_IN}]`);
+    const home = counts?.parentElement;
+    expect(home?.className).toBe('geld-counts-stand');
+    expect(home?.parentElement?.firstElementChild).toBe(home);
+    expect(home?.hasAttribute('data-geld-counts-home')).toBe(true);
+    expect(syncCountsStandIn(ZERO)).toBe(false);
+    expect(document.querySelectorAll('.geld-counts-stand')).toHaveLength(1);
   });
 
   it("rides GitHub's bar while its tabs are scrolled under it, the same node, after the review group, and comes back", () => {

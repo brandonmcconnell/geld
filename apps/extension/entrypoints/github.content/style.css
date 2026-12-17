@@ -843,7 +843,8 @@ html[data-geld-tab-counts] [data-component='PageHeader'] [class*='branchGroup'] 
   display: none !important;
 }
 
-html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation'] > [class*='rightContentWrapper'] {
+html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation'] > [class*='rightContentWrapper'],
+html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation'] > .geld-counts-stand {
   box-sizing: border-box;
   height: 48px;
   padding-top: 0 !important;
@@ -858,9 +859,20 @@ html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGrou
   background-color: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
 }
 
+/* Since Dec 2026 the Overview's tab row has no counts wrapper at all: the row itself holds the skeleton where Geld's box will float. */
+html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation']:not(:has(> [class*='rightContentWrapper'], > .geld-counts-stand))::before {
+  content: '';
+  float: right;
+  width: 80px;
+  height: 1lh;
+  margin-top: calc((48px - 1lh) / 2);
+  background-color: var(--bgColor-neutral-muted, rgba(129, 139, 152, 0.12));
+}
+
 /* Gone on a narrow header as the conversation's are: the copy beside the status label shows them, and GitHub's bar holds the group. */
 @container (width <= 768px) {
-  html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation'] > [class*='rightContentWrapper'] {
+  html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation'] > [class*='rightContentWrapper'],
+  html[data-geld-tab-counts] [data-component='PageHeader']:has([class*='branchGroup']) [class*='PageHeader-Navigation']::before {
     display: none !important;
   }
 }
