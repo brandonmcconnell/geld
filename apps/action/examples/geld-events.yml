@@ -1,0 +1,30 @@
+# Geld events
+#
+# Copy this file to `.github/workflows/geld-events.yml`, beside geld.yml.
+#
+# It only marks that a pull request changed: it has no secrets, a read-only token, and runs nothing. When it completes,
+# GitHub starts geld.yml's summary job (`workflow_run`) from your default branch with your repository's token, so the
+# summary updates on pull requests from forks too, with nothing to set up. GitHub blocks `pull_request_target` in
+# public repositories by default since December 2, 2026, which is why the summary is not started by pull request
+# events directly. A pull request may change this file in its own branch; the summary job reads only GitHub's record of
+# the run, never anything this workflow writes.
+
+name: Geld events
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  pull_request_review_thread:
+    types: [resolved, unresolved]
+
+permissions: {}
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The Geld summary updates once this run completes."

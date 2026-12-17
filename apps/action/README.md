@@ -6,13 +6,16 @@ It reads review threads, issue comments, reviews and checks through the GitHub A
 
 ## Safety
 
-- Use `pull_request_target` so fork PRs run with the base repository's token.
+- Pull request changes reach the summary through a relay: [`examples/geld-events.yml`](examples/geld-events.yml) runs on `pull_request` with no secrets and a read-only token, and its completion starts the summary job (`workflow_run`) from the default branch with the base repository's token, so fork pull requests update too, with nothing to set up. GitHub blocks `pull_request_target` in public repositories by default since December 2, 2026, so the summary no longer uses it.
+- For a fork's pull request GitHub's `workflow_run` names no pull request; the action finds it from GitHub's own record of the run (its head repository, branch and commit), never from anything the relay workflow writes, since a pull request can change that workflow in its branch.
 - **Never check out the pull request head.** This action only calls the API.
 - Editing its own comment fires `issue_comment.edited`; that loop is skipped. A human ticking a task-list checkbox is a different actor and is applied as `done-manual`.
 
 ## Install
 
-Copy [`examples/geld.yml`](examples/geld.yml) to `.github/workflows/geld.yml` in the repository that should get summaries.
+Copy [`examples/geld.yml`](examples/geld.yml) to `.github/workflows/geld.yml` and [`examples/geld-events.yml`](examples/geld-events.yml) to `.github/workflows/geld-events.yml` in the repository that should get summaries. Nothing else to set up: no Actions policy, no settings.
+
+Already using an older `geld.yml` with `pull_request_target`? Since December 2, 2026 GitHub blocks that trigger in public repositories, so the summary stopped updating on pull request events. Replace `geld.yml` with the current example and add `geld-events.yml`.
 
 ```yaml
 - uses: brandonmcconnell/geld/apps/action@main

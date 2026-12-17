@@ -35607,7 +35607,7 @@ function num2(value) {
 function str2(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
-function parseActionEvent(env, payload) {
+function parseActionEvent(env, payload, resolved = null) {
   const repository = nested(payload, "repository");
   const fullName = str2(repository?.full_name)?.split("/") ?? env.GITHUB_REPOSITORY?.split("/");
   const owner = fullName?.[0];
@@ -35618,7 +35618,9 @@ function parseActionEvent(env, payload) {
   const check2 = nested(payload, "check_run");
   const checkPrs = check2 !== null && Array.isArray(check2.pull_requests) ? check2.pull_requests : [];
   const firstCheckPr = record3(checkPrs[0]);
-  const number4 = num2(pr?.number) ?? (issue2 !== null && issue2.pull_request !== void 0 ? num2(issue2.number) : null) ?? num2(firstCheckPr?.number);
+  const run2 = nested(payload, "workflow_run");
+  const runPrs = run2 !== null && Array.isArray(run2.pull_requests) ? run2.pull_requests : [];
+  const number4 = num2(pr?.number) ?? (issue2 !== null && issue2.pull_request !== void 0 ? num2(issue2.number) : null) ?? num2(firstCheckPr?.number) ?? num2(record3(runPrs[0])?.number) ?? resolved;
   if (number4 === null) return null;
   const actor = str2(nested(payload, "sender")?.login) ?? env.GITHUB_ACTOR ?? "github-actions[bot]";
   const comment = nested(payload, "comment");
@@ -35633,6 +35635,22 @@ function parseActionEvent(env, payload) {
     commentAuthor: str2(nested(comment, "user")?.login),
     commentBody: str2(comment?.body)
   };
+}
+async function workflowRunPull(client, owner, repo, payload) {
+  const run2 = nested(payload, "workflow_run");
+  if (run2 === null) return null;
+  const sha2 = str2(run2.head_sha);
+  const branch = str2(run2.head_branch);
+  const headRepo = nested(run2, "head_repository");
+  const headOwner = str2(nested(headRepo, "owner")?.login);
+  const headName = str2(headRepo?.full_name);
+  if (sha2 === null || branch === null || headOwner === null || headName === null) return null;
+  const head = encodeURIComponent(`${headOwner}:${branch}`);
+  const listed = await githubJson(client, `${API3}/repos/${owner}/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=20&head=${head}`);
+  const pulls = Array.isArray(listed) ? listed.flatMap((entry2) => isRecord12(entry2) ? [entry2] : []) : [];
+  const fromHead = pulls.filter((pull) => str2(nested(nested(pull, "head"), "repo")?.full_name)?.toLowerCase() === headName.toLowerCase());
+  const exact = fromHead.find((pull) => str2(nested(pull, "head")?.sha)?.toLowerCase() === sha2.toLowerCase());
+  return num2((exact ?? fromHead[0])?.number);
 }
 function shouldSkipSelfEdit(event) {
   if (event.eventName !== "issue_comment" || event.action !== "edited") return false;
@@ -35781,7 +35799,14 @@ async function judgeAddressed(ai, items, changedPaths) {
 }
 async function run(env = process.env, fetchImpl = fetch) {
   const payload = env === process.env ? readEventPayload() : JSON.parse(env.GITHUB_EVENT_PAYLOAD ?? "{}");
-  const event = parseActionEvent(env, payload);
+  const token = input2("github-token") || env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || "";
+  const client = { token, fetch: fetchImpl };
+  let event = parseActionEvent(env, payload);
+  if (event === null && env.GITHUB_EVENT_NAME === "workflow_run" && token !== "") {
+    const owner = env.GITHUB_REPOSITORY?.split("/")[0] ?? "";
+    const repo = env.GITHUB_REPOSITORY?.split("/")[1] ?? "";
+    event = parseActionEvent(env, payload, owner === "" || repo === "" ? null : await workflowRunPull(client, owner, repo, payload));
+  }
   if (event === null) {
     console.log("Not a pull request event; nothing to do.");
     return;
@@ -35794,9 +35819,7 @@ async function run(env = process.env, fetchImpl = fetch) {
   if (Number.isFinite(debounce) && debounce > 0) {
     await new Promise((resolve) => setTimeout(resolve, debounce * 1e3));
   }
-  const token = input2("github-token") || env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || "";
   if (token === "") fail("A GitHub token is required (pass github-token or set GITHUB_TOKEN).");
-  const client = { token, fetch: fetchImpl };
   const [loaded, self] = await Promise.all([loadPullRequest(client, event.owner, event.repo, event.number), tokenLogin(client)]);
   const existing = findSummaryComment(loaded.comments, self === null ? [] : [self]);
   const previous = existing?.meta ?? null;

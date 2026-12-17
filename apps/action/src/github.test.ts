@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filesChangedBetween, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit } from './github';
+import { filesChangedBetween, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull } from './github';
 import { verdictsFrom } from '@geld/review';
 
 const BASE = {
@@ -38,6 +38,43 @@ describe('parseActionEvent', () => {
     );
     expect(event?.number).toBe(12);
     expect(event?.eventName).toBe('check_run');
+  });
+});
+
+describe('workflow_run, the summary job after the relay workflow', () => {
+  const run = (pullRequests: readonly { number: number }[] = []) => ({
+    ...BASE,
+    action: 'completed',
+    workflow_run: { event: 'pull_request', head_sha: 'abc123', head_branch: 'topic', head_repository: { full_name: 'fork/widgets', owner: { login: 'fork' } }, pull_requests: pullRequests },
+  });
+
+  it('reads the pull request GitHub names for a same-repository branch', () => {
+    expect(parseActionEvent({ GITHUB_EVENT_NAME: 'workflow_run' }, run([{ number: 12 }]))?.number).toBe(12);
+  });
+
+  it('is no pull request until one is found for a fork, then that one', () => {
+    expect(parseActionEvent({ GITHUB_EVENT_NAME: 'workflow_run' }, run())).toBeNull();
+    expect(parseActionEvent({ GITHUB_EVENT_NAME: 'workflow_run' }, run(), 31)?.number).toBe(31);
+  });
+
+  it("finds a fork's pull request by the run's head commit, else the newest from its head repository and branch", async () => {
+    const asked: string[] = [];
+    const pulls = [
+      { number: 40, head: { sha: 'zzz', repo: { full_name: 'other/widgets' } } },
+      { number: 31, head: { sha: 'old', repo: { full_name: 'fork/widgets' } } },
+      { number: 30, head: { sha: 'abc123', repo: { full_name: 'fork/widgets' } } },
+    ];
+    const fetchImpl: typeof fetch = async (input) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify(pulls));
+    };
+    expect(await workflowRunPull({ token: 't', fetch: fetchImpl }, 'acme', 'widgets', run())).toBe(30);
+    expect(asked[0]).toContain('/repos/acme/widgets/pulls?');
+    expect(asked[0]).toContain(`head=${encodeURIComponent('fork:topic')}`);
+    pulls.pop();
+    expect(await workflowRunPull({ token: 't', fetch: fetchImpl }, 'acme', 'widgets', run())).toBe(31);
+    pulls.splice(1, 1);
+    expect(await workflowRunPull({ token: 't', fetch: fetchImpl }, 'acme', 'widgets', run())).toBeNull();
   });
 });
 
