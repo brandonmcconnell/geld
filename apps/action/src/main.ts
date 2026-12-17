@@ -168,7 +168,8 @@ export async function run(env: Record<string, string | undefined> = process.env,
   const payload = env === process.env ? readEventPayload() : JSON.parse(env.GITHUB_EVENT_PAYLOAD ?? '{}');
   const token = input('github-token') || env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '';
   const client: GithubClient = { token, fetch: fetchImpl };
-  let event = parseActionEvent(env, payload);
+  const given = Number.parseInt(input('pull-number') || env.INPUT_PULL_NUMBER || '', 10);
+  let event = parseActionEvent(env, payload, Number.isSafeInteger(given) && given > 0 ? given : null);
   if (event === null && env.GITHUB_EVENT_NAME === 'workflow_run' && token !== '') {
     const owner = env.GITHUB_REPOSITORY?.split('/')[0] ?? '';
     const repo = env.GITHUB_REPOSITORY?.split('/')[1] ?? '';

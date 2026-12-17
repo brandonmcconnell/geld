@@ -770,7 +770,8 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   The Action (`apps/action`, never checks out PR code) edits that one comment on review events;
   **pull request events reach it through a relay, since GitHub blocks `pull_request_target` in public repositories by default from December 2, 2026** (a blocked run ends in `startup_failure` with no jobs, and every installer's summary stopped updating on pull request events).
   `examples/geld-events.yml` runs on `pull_request` and the review events with no secrets and a read-only token, and its completion starts `geld.yml`'s summary job (`workflow_run`) from the default branch with the base repository's token, so fork pull requests update with nothing to set up, no Actions policy.
-  A fork's `workflow_run` names no pull request, so `workflowRunPull` finds it from GitHub's own record of the run (head repository, branch and commit), never from anything the relay writes, which a pull request can change in its branch.
+  A fork's `workflow_run` names no pull request, so the example's `pull` job finds it from GitHub's own record of the run (head repository, branch and commit), never from anything the relay writes, which a pull request can change in its branch, and hands it to the summary as `pull-number` (`workflowRunPull` does the same when the input is missing).
+  The summary's concurrency group is that number for every event: keyed on the fork's branch for a `workflow_run` and on the number for a comment, two runs for one pull request could overlap and the slower overwrite the newer summary, or both post one.
   "Request a review" posts a bot's comment trigger after an inline confirm.
   **Optional AI is bring-your-own-key and incremental** (`@geld/review/consolidate.ts`, `prompts.ts`;
   Action `main.ts`, extension `review/ai.ts`).

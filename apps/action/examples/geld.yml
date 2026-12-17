@@ -43,15 +43,42 @@ env:
   GELD_TRIGGER_PERMISSION: write
 
 jobs:
-  summary:
+  # Which pull request this run is about, before the summary takes its lock: a fork's workflow_run names none, and
+  # every summary run for one pull request must share one concurrency group, or a slower run could overwrite a newer one.
+  pull:
     if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
       github.event.issue.pull_request != null ||
       (github.event.check_run.pull_requests[0] != null)
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+    steps:
+      - id: find
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // Kept in step with workflowRunPull in apps/action/src/github.ts. GitHub's record of the run only, never
+            // anything geld-events.yml writes: a pull request can change that workflow in its branch.
+            const event = context.payload;
+            const run = event.workflow_run;
+            let number = event.issue?.number ?? event.check_run?.pull_requests?.[0]?.number ?? run?.pull_requests?.[0]?.number;
+            if (number === undefined && run?.head_repository && run.head_branch) {
+              const headRepo = (run.head_repository.full_name ?? '').toLowerCase();
+              const { data } = await github.rest.pulls.list({ ...context.repo, state: 'all', sort: 'updated', direction: 'desc', per_page: 20, head: `${run.head_repository.owner.login}:${run.head_branch}` });
+              const fromHead = data.filter((pull) => (pull.head.repo?.full_name ?? '').toLowerCase() === headRepo);
+              number = (fromHead.find((pull) => pull.head.sha === run.head_sha) ?? fromHead[0])?.number;
+            }
+            if (number !== undefined) core.setOutput('number', String(number));
+
+  summary:
+    needs: pull
+    if: needs.pull.outputs.number != ''
     # Only the newest run matters for the one summary comment, so a burst of events cancels the runs before it.
-    # A fork's pull request is not named in its workflow_run: its head branch stands in for the number.
     concurrency:
-      group: geld-summary-${{ github.event.issue.number || github.event.check_run.pull_requests[0].number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
+      group: geld-summary-${{ needs.pull.outputs.number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
@@ -64,6 +91,7 @@ jobs:
         uses: brandonmcconnell/geld/apps/action@main
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          pull-number: ${{ needs.pull.outputs.number }}
           # Optional AI (bring your own key; nothing is sent without it):
           # ai-key: ${{ secrets.GELD_AI_KEY }}
           # ai-base-url: https://ai-gateway.vercel.sh

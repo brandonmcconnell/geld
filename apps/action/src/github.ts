@@ -515,7 +515,7 @@ function str(value: unknown): string | null {
 /**
  * Read owner/repo/number from the Actions event payload. `null` when this is not a pull request. A `workflow_run` (the
  * summary job after the relay workflow) names its pull request only for a same-repository branch: `resolved` is the one
- * `workflowRunPull` found for a fork's.
+ * found for a fork's, by the workflow's pull job (`pull-number`) or `workflowRunPull`.
  */
 export function parseActionEvent(env: Record<string, string | undefined>, payload: unknown, resolved: number | null = null): ActionEvent | null {
   const repository = nested(payload, 'repository');
@@ -548,6 +548,7 @@ export function parseActionEvent(env: Record<string, string | undefined>, payloa
 }
 
 /**
+ * Kept in step with the pull job in examples/geld.yml, which finds the same pull request before the summary takes its lock.
  * The pull request a `workflow_run` was for when GitHub leaves `pull_requests` empty, as it does for a fork's branch:
  * the base repository's pull request whose head is the run's commit, else the newest from the run's head repository and
  * branch (a review event's run can be a push behind). Everything matched on is GitHub's own record of the run, never
