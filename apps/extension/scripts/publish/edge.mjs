@@ -33,10 +33,22 @@ function isDuplicateVersion(text) {
   return /version.*(?:already|(?:must|needs?) (?:to )?be (?:higher|greater)|not (?:higher|greater))/i.test(text);
 }
 
+/** Edge answers a bare 401 once the API key expires (72 days by default): say how to replace it, on the run's page. */
+function refuseOnCredentials(status, label) {
+  if (status !== 401 && status !== 403) return;
+  const message =
+    `${label}: Edge refused the API credentials (${status}). The API key has expired or is wrong. ` +
+    'Create a new one in Partner Center → Microsoft Edge → Publish API (choose the longest expiry), then update the ' +
+    'EDGE_API_KEY repository secret, and EDGE_CLIENT_ID if the page shows a new Client ID.';
+  console.log(`::error title=Edge API key refused::${message}`);
+  throw new Error(message);
+}
+
 async function pollOperation(url, label) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await fetch(url, { headers });
     const text = await response.text();
+    refuseOnCredentials(response.status, label);
     if (!response.ok) throw new Error(`${label}: ${response.status} ${text}`);
     const body = JSON.parse(text);
     if (body.status === 'Succeeded') return body;
@@ -64,6 +76,7 @@ const upload = await fetch(`${base}/draft/package`, {
   body: await readFile(zipPath),
 });
 const uploadText = await upload.text();
+refuseOnCredentials(upload.status, 'Edge upload');
 if (!upload.ok) {
   if (isPendingReview(upload.status, uploadText)) {
     console.log(`Edge: skipped — a submission is already under review (${upload.status}).`);
@@ -85,6 +98,7 @@ const publish = await fetch(base, {
   body: JSON.stringify({ notes: process.env.PUBLISH_NOTES ?? 'Automated release from CI.' }),
 });
 const publishText = await publish.text();
+refuseOnCredentials(publish.status, 'Edge publish');
 if (!publish.ok) {
   if (isPendingReview(publish.status, publishText)) {
     console.log(`Edge: uploaded, but publishing skipped — a submission is already under review (${publish.status}).`);
