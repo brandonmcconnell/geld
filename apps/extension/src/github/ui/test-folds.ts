@@ -335,7 +335,8 @@ function scheduleAlign(): void {
   });
 }
 
-const NUMBER_CELL = ':scope > td.blob-num, :scope > td.diff-line-number, :scope > td.new-diff-line-number';
+// Since Dec 2026 a number cell is `data-diff-cell="line-number"`, or `"empty"` with a `newDiffLineNumber__…` class where a side has none.
+const NUMBER_CELL = ':scope > td.blob-num, :scope > td.diff-line-number, :scope > td.new-diff-line-number, :scope > td[data-diff-cell="line-number"], :scope > td[data-diff-cell="empty"][class*="DiffLineNumber"]';
 
 /** Where one side's line numbers stand in this table: a shown row of GitHub's with a number on that side, read once. */
 interface NumberColumn {
