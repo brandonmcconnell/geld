@@ -20,7 +20,7 @@ packages/github/     @geld/github — pure TypeScript, no browser APIs. Geld Git
                      to come, the API clients behind the dashboard. Packaged like core.
 apps/extension/      @geld/extension — the WXT extension (Chrome, Edge, Firefox, Safari).
 apps/action/         @geld/action — GitHub Action that upserts one review-summary comment per PR
-                     (`pull_request_target`, GraphQL, never checks out PR code). `dist/` is a
+                     (`workflow_run` after `examples/geld-events.yml`, GraphQL, never checks out PR code). `dist/` is a
                      committed esbuild bundle; Actions require built JS. Its example workflow
                      (`examples/geld.yml`) also has a `trigger` job: `/geld run greptile|bugbot|devin` from
                      a writer starts the bot through its API with the repository secret its
@@ -767,7 +767,11 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   The third is the description's cut (description.ts): when the browser scrolls inside the cut body to show a find-in-page match or a focused link below it, the cut lifts and the page scrolls by the same amount, so that text stays where the browser put it.
   The fourth is a link from the panel into the full timeline (`onOpenAnchor` when no row holds the comment): it releases the row's hold and lands the comment under the sticky header itself, since the browser jumps only when the hash changes (a page opened on that comment's permalink stays put) and the hold put back any jump the reader's own input did not start (Enter on a pill).
   Otherwise deeplinks (`#discussion_r…`) rely on the browser's fragment navigation — the target's fold is revealed in place, its row is marked `data-viewing`, "Show in timeline" is a plain `href="#anchor"`, reply boxes are focused with `preventScroll`, and "Load more" is clicked (up to 8 rounds) when the target is not on the page yet.
-  The Action (`apps/action`, `pull_request_target`, never checks out PR code) edits that one comment on review events;
+  The Action (`apps/action`, never checks out PR code) edits that one comment on review events;
+  **pull request events reach it through a relay, since GitHub blocks `pull_request_target` in public repositories by default from December 2, 2026** (a blocked run ends in `startup_failure` with no jobs, and every installer's summary stopped updating on pull request events).
+  `examples/geld-events.yml` runs on `pull_request` and the review events with no secrets and a read-only token, and its completion starts `geld.yml`'s summary job (`workflow_run`) from the default branch with the base repository's token, so fork pull requests update with nothing to set up, no Actions policy.
+  A fork's `workflow_run` names no pull request, so the example's `pull` job finds it from GitHub's own record of the run (head repository, branch and commit), never from anything the relay writes, which a pull request can change in its branch, and hands it to the summary as `pull-number` (`workflowRunPull` does the same when the input is missing).
+  The summary's concurrency group is that number for every event: keyed on the fork's branch for a `workflow_run` and on the number for a comment, two runs for one pull request could overlap and the slower overwrite the newer summary, or both post one.
   "Request a review" posts a bot's comment trigger after an inline confirm.
   **Optional AI is bring-your-own-key and incremental** (`@geld/review/consolidate.ts`, `prompts.ts`;
   Action `main.ts`, extension `review/ai.ts`).
@@ -2795,6 +2799,7 @@ The person who opens a pull request and every author and co-author of its commit
 a quotation or other words around it, which may refuse it, never sign);
 the agreement lets the owner offer contributors' work under other terms too (the planned AGPL §7 App Store permission).
 `.github/workflows/cla.yml` runs `scripts/cla.mjs` (tests: `scripts/cla.test.mjs`, in `pnpm check`) from the default branch on `pull_request_target`, never the pull request's code, sets the `CLA` commit status and keeps one comment on the pull request up to date.
+Since December 2, 2026 GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it, so this repository has one (Settings → Actions → Policies) allowing `pull_request_target` and `issue_comment` for `cla.yml` alone: without it every pull request's CLA run ended in `startup_failure` and the required `CLA` status stayed pending.
 Commit authors come from GraphQL's `Commit.authors`, which reads the `Co-authored-by` trailers and resolves each email to an account.
 **Commit metadata is whatever the pusher wrote, so an exempt author on a commit never exempts the pull request**: its opener, the identity GitHub authenticates, signs unless exempt themselves.
 The owner, the Cursor agent and bots are exempt (`ALLOWED_LOGINS`, `ALLOWED_EMAILS`, any `[bot]` login).

@@ -9,6 +9,9 @@ inputs:
     description: Token used to read the pull request and upsert the comment.
     required: false
     default: ${{ github.token }}
+  pull-number:
+    description: The pull request to summarize, when the workflow has already found it (the example's pull job, which every summary run shares a lock by). Read from the event otherwise.
+    required: false
   ai-key:
     description: Optional OpenAI-compatible API key. When set, bot-only item titles are rewritten.
     required: false

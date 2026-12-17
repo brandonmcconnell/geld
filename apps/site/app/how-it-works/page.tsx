@@ -364,8 +364,10 @@ reviewBots:                     # offered in Request a review on every PR
                 verdicts (Bugbot, Greptile, Copilot, …) and who has approved. The digest is one comment maintained by the{' '}
                 <Link href="https://github.com/brandonmcconnell/geld/blob/main/apps/action/examples/geld.yml">Geld GitHub Action</Link> — it edits
                 that comment, never posts a second — so the numbers are ready before anyone opens the page. Copy{' '}
-                <code>apps/action/examples/geld.yml</code> into <code>.github/workflows/geld.yml</code>. The workflow uses{' '}
-                <code>pull_request_target</code> and never checks out pull request code.
+                <code>apps/action/examples/geld.yml</code> into <code>.github/workflows/geld.yml</code> and{' '}
+                <code>apps/action/examples/geld-events.yml</code> beside it, with nothing else to set up. The second workflow marks pull request
+                changes, and the summary follows from your default branch with your repository&apos;s token, so pull requests from forks update too.
+                Neither checks out pull request code.
               </p>
               <p>
                 Without the Action the extension builds the same panel from the timeline. With it, a collapsed <code>geld</code> code block in the

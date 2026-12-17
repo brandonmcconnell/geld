@@ -26,7 +26,7 @@ import {
   unthreadedInputs,
 } from '@geld/review';
 import type { AddressedOutputItem, ConsolidateInputItem, ConsolidateOutputItem, GeldPrMeta, ProducerRecord, RawComment, ReviewItem, ReviewSummary } from '@geld/review';
-import { filesChangedBetween, repositoryTracker, trackerStates, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, tokenLogin, upsertIssueComment } from './github';
+import { filesChangedBetween, repositoryTracker, trackerStates, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull, tokenLogin, upsertIssueComment } from './github';
 import type { GithubClient } from './github';
 
 const ACTION_VERSION = '0.2.0';
@@ -166,7 +166,15 @@ async function judgeAddressed(ai: Ai, items: readonly ReviewItem[], changedPaths
 
 export async function run(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch): Promise<void> {
   const payload = env === process.env ? readEventPayload() : JSON.parse(env.GITHUB_EVENT_PAYLOAD ?? '{}');
-  const event = parseActionEvent(env, payload);
+  const token = input('github-token') || env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '';
+  const client: GithubClient = { token, fetch: fetchImpl };
+  const given = Number.parseInt(input('pull-number') || env.INPUT_PULL_NUMBER || '', 10);
+  let event = parseActionEvent(env, payload, Number.isSafeInteger(given) && given > 0 ? given : null);
+  if (event === null && env.GITHUB_EVENT_NAME === 'workflow_run' && token !== '') {
+    const owner = env.GITHUB_REPOSITORY?.split('/')[0] ?? '';
+    const repo = env.GITHUB_REPOSITORY?.split('/')[1] ?? '';
+    event = parseActionEvent(env, payload, owner === '' || repo === '' ? null : await workflowRunPull(client, owner, repo, payload));
+  }
   if (event === null) {
     console.log('Not a pull request event; nothing to do.');
     return;
@@ -179,9 +187,7 @@ export async function run(env: Record<string, string | undefined> = process.env,
   if (Number.isFinite(debounce) && debounce > 0) {
     await new Promise((resolve) => setTimeout(resolve, debounce * 1000));
   }
-  const token = input('github-token') || env.INPUT_GITHUB_TOKEN || env.GITHUB_TOKEN || '';
   if (token === '') fail('A GitHub token is required (pass github-token or set GITHUB_TOKEN).');
-  const client: GithubClient = { token, fetch: fetchImpl };
   const [loaded, self] = await Promise.all([loadPullRequest(client, event.owner, event.repo, event.number), tokenLogin(client)]);
   // Only a comment this token can edit is ours to update; a participant's copy of the marker is not.
   const existing = findSummaryComment(loaded.comments, self === null ? [] : [self]);

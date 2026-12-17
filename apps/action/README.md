@@ -6,13 +6,22 @@ It reads review threads, issue comments, reviews and checks through the GitHub A
 
 ## Safety
 
-- Use `pull_request_target` so fork PRs run with the base repository's token.
+- Pull request changes reach the summary through a relay: [`examples/geld-events.yml`](examples/geld-events.yml) runs on `pull_request` with no secrets and a read-only token, and its completion starts the summary job (`workflow_run`) from the default branch with the base repository's token, so fork pull requests update too, with nothing to set up. GitHub blocks `pull_request_target` in public repositories by default since December 2, 2026, so the summary no longer uses it.
+- For a fork's pull request GitHub's `workflow_run` names no pull request; the example's `pull` job finds it from GitHub's own record of the run (its head repository, branch and commit), never from anything the relay workflow writes, since a pull request can change that workflow in its branch. Every summary run for one pull request then shares one concurrency group, so a slower run never overwrites a newer one. Without `pull-number` the action finds it the same way.
 - **Never check out the pull request head.** This action only calls the API.
 - Editing its own comment fires `issue_comment.edited`; that loop is skipped. A human ticking a task-list checkbox is a different actor and is applied as `done-manual`.
 
 ## Install
 
-Copy [`examples/geld.yml`](examples/geld.yml) to `.github/workflows/geld.yml` in the repository that should get summaries.
+Copy [`examples/geld.yml`](examples/geld.yml) to `.github/workflows/geld.yml` and [`examples/geld-events.yml`](examples/geld-events.yml) to `.github/workflows/geld-events.yml` in the repository that should get summaries. Nothing else to set up: no Actions policy, no settings.
+
+### Upgrading an existing setup
+
+Since December 2, 2026 GitHub blocks `pull_request_target` in public repositories, so an older `geld.yml` stopped updating its summary when a pull request was opened or pushed to. Three changes bring it up to date, and your own values (the `env:` block's secret names and permission, the `with:` inputs) stay as they are:
+
+1. In `geld.yml`, replace the `on:` block with the example's: `workflow_run` on `Geld events`, then `issue_comment` and `check_run` as before.
+2. In `geld.yml`, add the example's `pull` job above `summary`, and in `summary` replace its `if:` and `concurrency:` with the example's, add `needs: pull`, and add `pull-number: ${{ needs.pull.outputs.number }}` to its `with:`.
+3. Add [`examples/geld-events.yml`](examples/geld-events.yml) as `.github/workflows/geld-events.yml`, unchanged. It has no settings of its own.
 
 ```yaml
 - uses: brandonmcconnell/geld/apps/action@main

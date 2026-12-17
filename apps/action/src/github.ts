@@ -512,8 +512,12 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-/** Read owner/repo/number from the Actions event payload. `null` when this is not a pull request. */
-export function parseActionEvent(env: Record<string, string | undefined>, payload: unknown): ActionEvent | null {
+/**
+ * Read owner/repo/number from the Actions event payload. `null` when this is not a pull request. A `workflow_run` (the
+ * summary job after the relay workflow) names its pull request only for a same-repository branch: `resolved` is the one
+ * found for a fork's, by the workflow's pull job (`pull-number`) or `workflowRunPull`.
+ */
+export function parseActionEvent(env: Record<string, string | undefined>, payload: unknown, resolved: number | null = null): ActionEvent | null {
   const repository = nested(payload, 'repository');
   const fullName = str(repository?.full_name)?.split('/') ?? env.GITHUB_REPOSITORY?.split('/');
   const owner = fullName?.[0];
@@ -524,7 +528,9 @@ export function parseActionEvent(env: Record<string, string | undefined>, payloa
   const check = nested(payload, 'check_run');
   const checkPrs = check !== null && Array.isArray(check.pull_requests) ? check.pull_requests : [];
   const firstCheckPr = record(checkPrs[0]);
-  const number = num(pr?.number) ?? (issue !== null && issue.pull_request !== undefined ? num(issue.number) : null) ?? num(firstCheckPr?.number);
+  const run = nested(payload, 'workflow_run');
+  const runPrs = run !== null && Array.isArray(run.pull_requests) ? run.pull_requests : [];
+  const number = num(pr?.number) ?? (issue !== null && issue.pull_request !== undefined ? num(issue.number) : null) ?? num(firstCheckPr?.number) ?? num(record(runPrs[0])?.number) ?? resolved;
   if (number === null) return null;
   const actor = str(nested(payload, 'sender')?.login) ?? env.GITHUB_ACTOR ?? 'github-actions[bot]';
   const comment = nested(payload, 'comment');
@@ -539,6 +545,30 @@ export function parseActionEvent(env: Record<string, string | undefined>, payloa
     commentAuthor: str(nested(comment, 'user')?.login),
     commentBody: str(comment?.body),
   };
+}
+
+/**
+ * Kept in step with the pull job in examples/geld.yml, which finds the same pull request before the summary takes its lock.
+ * The pull request a `workflow_run` was for when GitHub leaves `pull_requests` empty, as it does for a fork's branch:
+ * the base repository's pull request whose head is the run's commit, else the newest from the run's head repository and
+ * branch (a review event's run can be a push behind). Everything matched on is GitHub's own record of the run, never
+ * anything the relay workflow wrote, since a fork's pull request can change that workflow.
+ */
+export async function workflowRunPull(client: GithubClient, owner: string, repo: string, payload: unknown): Promise<number | null> {
+  const run = nested(payload, 'workflow_run');
+  if (run === null) return null;
+  const sha = str(run.head_sha);
+  const branch = str(run.head_branch);
+  const headRepo = nested(run, 'head_repository');
+  const headOwner = str(nested(headRepo, 'owner')?.login);
+  const headName = str(headRepo?.full_name);
+  if (sha === null || branch === null || headOwner === null || headName === null) return null;
+  const head = encodeURIComponent(`${headOwner}:${branch}`);
+  const listed = await githubJson(client, `${API}/repos/${owner}/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=20&head=${head}`);
+  const pulls = Array.isArray(listed) ? listed.flatMap((entry) => (isRecord(entry) ? [entry] : [])) : [];
+  const fromHead = pulls.filter((pull) => str(nested(nested(pull, 'head'), 'repo')?.full_name)?.toLowerCase() === headName.toLowerCase());
+  const exact = fromHead.find((pull) => str(nested(pull, 'head')?.sha)?.toLowerCase() === sha.toLowerCase());
+  return num((exact ?? fromHead[0])?.number);
 }
 
 /**
