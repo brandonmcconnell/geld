@@ -52,6 +52,11 @@ interface ThemeAwareAction {
   theme_icons?: ThemeIcon[];
 }
 
+// Chrome shows it as the listing's summary (132 characters at most); App Store Connect refuses a Safari extension whose
+// description runs past 112 (error 90849), which failed every Safari and TestFlight upload from Nov 20 to Dec 17, 2026.
+const MANIFEST_DESCRIPTION = 'Code review is broken. Geld fixes it.';
+if (MANIFEST_DESCRIPTION.length > 112) throw new Error(`The manifest description is ${MANIFEST_DESCRIPTION.length} characters; Safari's App Store upload allows 112.`);
+
 export default defineConfig({
   srcDir: '.',
   outDir: '.output',
@@ -80,8 +85,7 @@ export default defineConfig({
       version: manifestVersion,
       // Chrome shows this instead of the raw number; other browsers ignore it.
       ...(browser === 'chrome' || browser === 'edge' ? { version_name: buildNumber === '' ? (nightly ? `${baseVersion} (nightly)` : baseVersion) : `${baseVersion} (${channel} ${buildNumber})` } : {}),
-      // Chrome shows it as the listing's summary and caps it at 132 characters.
-      description: 'Code review is broken. Geld fixes it. One digest of each pull request, the noise set aside, and review controls on every tab.',
+      description: MANIFEST_DESCRIPTION,
       homepage_url: 'https://github.com/brandonmcconnell/geld',
       // Black mark on a white tile. Deliberately no 48/96: chrome://extensions
       // requests the smallest icon >= 48 and shows it in a 48 CSS px box, so an
