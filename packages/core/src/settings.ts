@@ -166,6 +166,16 @@ export interface GeldSettings {
    */
   readonly reviewBots: readonly string[];
   /**
+   * The checks that track review bots' runs, `login: check name` per line (`check-rules.ts`): while one runs its bot
+   * reads running, and its conclusion is the run's word until the bot's comments say more. A login here is a review
+   * bot whether or not `reviewBots` lists it. A key of its own, since older versions read `reviewBots` as bare logins.
+   */
+  readonly reviewBotChecks: readonly string[];
+  /** Checks to show in the Reports row, `name: check name` per line. */
+  readonly reportChecks: readonly string[];
+  /** Checks to show in the Previews row, `name: check name` per line; a Details link off GitHub is the preview. */
+  readonly previewChecks: readonly string[];
+  /**
    * The master switch for every AI feature. Off, the gateway settings below
    * stay as they are and nothing is ever requested; on, they take effect once
    * a gateway URL, key and model are all set (otherwise it behaves as off).
@@ -305,6 +315,9 @@ export const DEFAULT_SETTINGS: GeldSettings = {
   quickReview: true,
   holdToMerge: false,
   reviewBots: [],
+  reviewBotChecks: [],
+  reportChecks: [],
+  previewChecks: [],
   aiEnabled: false,
   aiBaseUrl: '',
   aiModel: '',
@@ -572,6 +585,9 @@ export function normalizeSettings(value: unknown): GeldSettings {
     quickReview: bool(record, 'quickReview', DEFAULT_SETTINGS.quickReview),
     holdToMerge: bool(record, 'holdToMerge', DEFAULT_SETTINGS.holdToMerge),
     reviewBots: isStringArray(record.reviewBots) ? record.reviewBots : DEFAULT_SETTINGS.reviewBots,
+    reviewBotChecks: isStringArray(record.reviewBotChecks) ? record.reviewBotChecks : DEFAULT_SETTINGS.reviewBotChecks,
+    reportChecks: isStringArray(record.reportChecks) ? record.reportChecks : DEFAULT_SETTINGS.reportChecks,
+    previewChecks: isStringArray(record.previewChecks) ? record.previewChecks : DEFAULT_SETTINGS.previewChecks,
     aiEnabled: bool(record, 'aiEnabled', DEFAULT_SETTINGS.aiEnabled),
     aiBaseUrl: typeof record.aiBaseUrl === 'string' ? normalizeAiBaseUrl(record.aiBaseUrl) : DEFAULT_SETTINGS.aiBaseUrl,
     issueTracker:parseIssueTracker(record.issueTracker),

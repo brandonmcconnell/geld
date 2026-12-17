@@ -1,6 +1,7 @@
 import type { IssueTrackerConfig, AnyCategoryId, BooleanSettingKey, CategoryId, ChoiceSettingKey, CustomCategory, GeldSettings, ListSettingKey } from '@geld/core';
 import {
   authorRuleProblem,
+  checkRuleProblem,
   parseIssueTracker,
   withCategoryEnabled,
   testSyntaxProblem,
@@ -164,6 +165,13 @@ export function validateList(key: ListSettingKey, rawLines: readonly string[]): 
     }
     case 'reviewBots': {
       const problem = lines.map(authorRuleProblem).find((entry): entry is string => entry !== null) ?? null;
+      return problem === null ? { ok: true, lines } : { ok: false, message: problem };
+    }
+    case 'reviewBotChecks':
+    case 'reportChecks':
+    case 'previewChecks': {
+      const label = key === 'reviewBotChecks' ? 'login' : 'title';
+      const problem = lines.map((line) => checkRuleProblem(line, label)).find((entry): entry is string => entry !== null) ?? null;
       return problem === null ? { ok: true, lines } : { ok: false, message: problem };
     }
     case 'testSyntaxes': {

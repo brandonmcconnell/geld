@@ -125,6 +125,15 @@ describe('withLiveRuns', () => {
     expect(withLiveRuns(settled, silent).map((bot) => `${bot.id}:${bot.verdict}`)).toEqual(['bugbot:clean', 'greptile:findings', 'capy:unknown']);
   });
 
+  it('keeps every verdict of a reader’s own bot the Action does not list, finished runs included', () => {
+    const rules = { botChecks: [{ label: 'my-reviewer[bot]', check: 'Internal code review' }] };
+    const finished = verdictsFrom([{ name: 'Internal code review', status: 'completed', conclusion: 'success', sha }], [], sha, [], Date.now(), rules);
+    expect(withLiveRuns(settled, finished).map((bot) => `${bot.id}:${bot.verdict}`)).toEqual(['bugbot:clean', 'greptile:findings', 'custom:my-reviewer[bot]:clean']);
+    // Listed by the Action (its `extra-bots` names the bot), the saved verdict stands as any other does.
+    const saved: GeldPrMeta['bots'] = [{ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]', verdict: 'findings', count: 1, reviewedSha: sha }];
+    expect(withLiveRuns(saved, finished)).toEqual(saved);
+  });
+
   it('ends a run the Action saw running only when the page judged the run against its start', () => {
     const running: GeldPrMeta['bots'] = [{ id: 'bugbot', login: 'cursor[bot]', verdict: 'running', reviewedSha: sha }];
     // A settled verdict the page did not judge (it opened after the check finished, with no start to go by) may be

@@ -8,10 +8,10 @@
 import { requestSeat, silentCommentAnchors } from './silent-comments';
 import { browser } from 'wxt/browser';
 import { createElement, OWN_UI_ATTRIBUTE } from '../dom';
-import type { GeldSettings } from '@geld/core';
-import { compileAuthorRules, digestViewOf, repoFromPathname } from '@geld/core';
+import type { CheckRule, GeldSettings } from '@geld/core';
+import { checkRulesOf, compileAuthorRules, digestViewOf, repoFromPathname } from '@geld/core';
 import type { BotComment, BotVerdictRecord, CommentLane, GeldPrMeta, RawCheckRun, ReviewItem, ReviewerState } from '@geld/review';
-import { botAppAvatar, botById, botTitle, isCursorAgentId, checkReporterAvatar, clusterComments, commandReply, firstSentence, isOpenStatus, isReviewShaped, isStatusLineComment, isTriggerComment, latestPreviews, latestReports, mergeCheckRuns, parseBotBody, parsePreviews, refusalReason, REPORT_GRACE_MS, reportsFrom, reportsFromChecks, resolveBotId, verdictsFrom } from '@geld/review';
+import { botAppAvatar, botById, botTitle, CHECK_PREVIEW_HOST, isCursorAgentId, checkReporterAvatar, clusterComments, commandReply, firstSentence, isOpenStatus, isReviewShaped, isStatusLineComment, isTriggerComment, latestPreviews, latestReports, mergeCheckRuns, parseBotBody, parsePreviews, previewsFromChecks, refusalReason, REPORT_GRACE_MS, reportsFrom, reportsFromChecks, resolveBotId, verdictsFrom, withCheckLogins } from '@geld/review';
 import type { Preview } from '@geld/review';
 import { detectHeadSha } from '../head-sha';
 import { describePage, pullRequestStateWords } from '../page';
@@ -674,10 +674,37 @@ function botChecks(headSha: string): readonly RawCheckRun[] {
   return checks;
 }
 
+/** The checks the reader named as review bots, reports and previews, read once per change of the settings' lists. */
+interface ReaderRules {
+  readonly bots: readonly CheckRule[];
+  readonly reports: readonly CheckRule[];
+  readonly previews: readonly CheckRule[];
+  /** All of them: a check of any of these still running is read again soon (`check-source.ts`). */
+  readonly watched: readonly CheckRule[];
+  readonly logins: readonly string[];
+}
+let readerRulesMemo: { readonly from: readonly (readonly string[])[]; readonly rules: ReaderRules } | null = null;
+
+function readerRules(settings: GeldSettings): ReaderRules {
+  const from = [settings.reviewBots, settings.reviewBotChecks, settings.reportChecks, settings.previewChecks];
+  if (readerRulesMemo !== null && readerRulesMemo.from.every((lines, index) => lines === from[index])) return readerRulesMemo.rules;
+  const bots = checkRulesOf(settings.reviewBotChecks);
+  const reports = checkRulesOf(settings.reportChecks);
+  const previews = checkRulesOf(settings.previewChecks);
+  const rules = { bots, reports, previews, watched: [...bots, ...reports, ...previews], logins: withCheckLogins(settings.reviewBots, bots) };
+  readerRulesMemo = { from, rules };
+  return rules;
+}
+
+/** The reader's review bots: `reviewBots`, and every login a `reviewBotChecks` line names. */
+function readerBotLogins(settings: GeldSettings): readonly string[] {
+  return readerRules(settings).logins;
+}
+
 /** The crawled comments as the bots' verdicts read them (`verdictsFrom`, `botRequestStates`). */
 function botCommentsOf(crawled: Crawled, settings: GeldSettings): readonly BotComment[] {
   return crawled.comments.map(({ comment, author }) => {
-    const bot = author.bot ? resolveBotId(author.login, settings.reviewBots) : null;
+    const bot = author.bot ? resolveBotId(author.login, readerBotLogins(settings)) : null;
     // A review bot's summary: when it was last rewritten says whether a run asked for since has reported into it,
     // or whether it is the bot's latest word over an older run's threads (`verdictsFrom`). `editedAt` asks the
     // edit log only for a comment the page marks as edited, and the rounds ask it for the same comments anyway.
@@ -776,14 +803,14 @@ function noteCard(note: AgentNote, onOpen: () => void): HoverPreview {
 
 function buildFromComments(crawled: Crawled, botComments: readonly BotComment[], checks: readonly RawCheckRun[], settings: GeldSettings, headSha: string, generatedAt: string, partial: boolean, threadsRead: boolean): GeldPrMeta {
   const comments = crawled.comments.map((entry) => entry.comment);
-  const items = clusterComments(comments, settings.reviewBots);
+  const items = clusterComments(comments, readerBotLogins(settings));
   const bots = verdictsFrom(
     checks,
     botComments,
     headSha,
-    settings.reviewBots,
+    readerBotLogins(settings),
     Date.now(),
-    { partial, closed: pullRequestClosed(), complete: threadsRead },
+    { partial, closed: pullRequestClosed(), complete: threadsRead, botChecks: readerRules(settings).bots },
   );
   return {
     v: 1,
@@ -965,7 +992,7 @@ let jevNow: JevDecisions = { lanes: new Map(), done: new Map(), previewStatus: n
 
 function isTrigger(entry: CrawledComment, settings: GeldSettings): boolean {
   // A comment made only of known trigger phrases is one, whatever Jev says; Jev adds the ones the list does not know.
-  return isTriggerComment(entry.comment.body, settings.reviewBots) || jevNow.lanes.get(entry.comment.anchor) === 'trigger';
+  return isTriggerComment(entry.comment.body, readerBotLogins(settings)) || jevNow.lanes.get(entry.comment.anchor) === 'trigger';
 }
 
 /** Bot comments that say only that a run started or ended: nothing to read, so they fold without a row. */
@@ -2691,7 +2718,7 @@ const OVERLAP_WORDS = 'Its lines overlap another fix’s, so it was left out of 
 
 /** Who a comment's finding came from, as the digest names them: a review bot by its name, anyone else by login. */
 function originAuthor(author: string, settings: GeldSettings): string {
-  const id = resolveBotId(author, settings.reviewBots);
+  const id = resolveBotId(author, readerBotLogins(settings));
   return id === null ? author.replace(/\[bot\]$/i, '') : botTitle(id, author);
 }
 
@@ -2771,7 +2798,7 @@ function prAuthorLogin(): string | null {
  */
 function withRerun(byline: ChatByline, author: string, anchor: string, meta: GeldPrMeta, settings: GeldSettings, reapply: () => void, onOpenAnchor: (anchor: string) => void): ChatByline {
   if (!byline.bot) return byline;
-  const id = resolveBotId(author, settings.reviewBots);
+  const id = resolveBotId(author, readerBotLogins(settings));
   if (id === null) return byline;
   const latest = newerSummaryOf(id, anchor);
   if (latest !== null) return { ...byline, latest: { bot: botTitle(id, author), onOpen: () => onOpenAnchor(latest) } };
@@ -3417,8 +3444,9 @@ function pageChecks(headSha: string): readonly RawCheckRun[] {
   // ZERO_SHA stands for a head not read yet: there is no such commit to ask GitHub about.
   if (subject === null || headSha === '' || headSha === ZERO_SHA) return fromPage;
   const checkSubject = { origin: subject.origin, owner: subject.owner, repo: subject.repo };
-  const fetched = headChecks(checkSubject, headSha, mergeBoxText(), reapplySoon);
-  const next = nextCheckRefresh(checkSubject, headSha);
+  const watched = lastSettings === null ? [] : readerRules(lastSettings).watched;
+  const fetched = headChecks(checkSubject, headSha, mergeBoxText(), reapplySoon, watched);
+  const next = nextCheckRefresh(checkSubject, headSha, watched);
   if (next !== null) reapplyAt(next);
   return mergeCheckRuns(fromPage, fetched);
 }
@@ -3643,7 +3671,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
     crawledDom.comments
       .filter((entry) => entry.comment.kind !== 'thread')
       .map((entry) => {
-        const botId = entry.author.bot ? resolveBotId(entry.author.login, settings.reviewBots) : null;
+        const botId = entry.author.bot ? resolveBotId(entry.author.login, readerBotLogins(settings)) : null;
         // What `verdictsFrom` counts as a bot's report: not a status line or a trigger, and from a coding agent that
         // also chats (Replicas) only a review-shaped comment.
         const parsed = botId === null ? null : parseBotBody(entry.comment.body, botId.startsWith('custom:') ? '' : botId, entry.comment.anchor);
@@ -3651,7 +3679,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
         // A refusal ("Skipping Bugbot: …") is review-shaped but not a report — `verdictsFrom` keeps the bot's earlier
         // real review as its last run, so a refusal must not count as a summary, or `botSummaryFor` would offer it as
         // the bot's newest word and "See latest" would open the refusal instead of the last report.
-        const summary = botId !== null && reviewShaped && !isStatusLineComment(entry.comment.body) && !isTriggerComment(entry.comment.body, settings.reviewBots) && refusalReason(entry.comment.body) === null && commandReply(entry.comment.body) === null;
+        const summary = botId !== null && reviewShaped && !isStatusLineComment(entry.comment.body) && !isTriggerComment(entry.comment.body, readerBotLogins(settings)) && refusalReason(entry.comment.body) === null && commandReply(entry.comment.body) === null;
         return [entry.comment.anchor, { preview: firstSentence(entry.comment.body), avatarSrc: entry.avatarSrc, login: entry.author.login, bot: entry.author.bot, createdAt: entry.comment.createdAt, botId, summary }];
       }),
   );
@@ -3676,11 +3704,11 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   const checks = botChecks(headSha);
   const composed = phase('cluster', () => composeMeta(found, buildFromComments(crawledDom, botComments, checks, settings, headSha, visit.generatedAt, partial, threadsRead), complete));
   // A review asked for and not yet answered: the pill spins from the click, and says so if the bot never shows a sign.
-  const botRequests = botRequestStates({ clicks: visit.requests, comments: botComments, checks, bots: composed.meta.bots, extraLogins: settings.reviewBots, now: Date.now() });
-  triggersOnPage = triggerAnchors(botComments, settings.reviewBots);
+  const botRequests = botRequestStates({ clicks: visit.requests, comments: botComments, checks, bots: composed.meta.bots, extraLogins: readerBotLogins(settings), botChecks: readerRules(settings).bots, now: Date.now() });
+  triggersOnPage = triggerAnchors(botComments, readerBotLogins(settings));
   const requestDeadline = nextRequestDeadline(botRequests);
   if (requestDeadline !== null) reapplyAt(requestDeadline);
-  const reactionPoll = pollTriggerReactions(awaitingReaction(botComments, settings.reviewBots), Date.now(), reapplySoon);
+  const reactionPoll = pollTriggerReactions(awaitingReaction(botComments, readerBotLogins(settings)), Date.now(), reapplySoon);
   if (reactionPoll !== null) reapplyAt(reactionPoll);
   // Then the threads, now that items exist: whether the replies say a thread is done.
   const bodies = new Map(crawledDom.comments.map((entry) => [entry.comment.anchor, { author: entry.author.login, body: entry.comment.body }] as const));
@@ -3794,7 +3822,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   // The bar shows only while the digest is Geld's own reading: the Action's summary for this head is whole already, unless
   // it was truncated, when the page fills in what it left out.
   const progress = ingesting && (composed.freshness !== 'fresh' || found?.meta.truncated === true) ? ingestProgress() : null;
-  const allPreviews = phase('previews', () => previewsOn(crawledDom, meta));
+  const allPreviews = phase('previews', () => [...previewsOn(crawledDom, meta), ...previewsFromChecks(pageChecks(headSha), readerRules(settings).previews, location.hostname)]);
   // An earlier push's preview opens its own build, which GitHub's deployment events name; the comment links the branch.
   const splitPreviews = latestPreviews(allPreviews);
   const pinned = new Map(splitPreviews.archived.map((entry) => [entry, pinnedToBuild(entry, deploymentsOfPreview(entry, splitPreviews.latest, allDeployments))] as const));
@@ -3807,7 +3835,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   // ...and the services that report through a check whose Details lead to their site (Chromatic), read from the merge box.
   const allReports = phase('reports', () => [
     ...reportsFrom(crawledDom.comments.filter((entry) => entry.author.bot).map((entry) => ({ author: entry.author.login, body: entry.comment.body, anchor: entry.comment.anchor, ...(entry.comment.createdAt === '' ? {} : { createdAt: entry.comment.createdAt }) }))),
-    ...reportsFromChecks(pageChecks(headSha)),
+    ...reportsFromChecks(pageChecks(headSha), readerRules(settings).reports),
   ]);
   const reports = latestReports(allReports);
   // A reporter's latest report is the Reports row's line, as a bot's latest summary is the Review bots row's: seated
@@ -3992,7 +4020,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
     archivedPreviewsOpen: visit.archivedPreviewsOpen,
     deployments,
     prAuthor,
-    avatarForAnchor: (anchor) => crawledDom.comments.find((entry) => entry.comment.anchor === anchor)?.avatarSrc ?? avatarSrcFor(anchor),
+    avatarForAnchor: (anchor) => (anchor.startsWith('check:') ? (checkAvatarOf(CHECK_PREVIEW_HOST, anchor.slice('check:'.length))?.src ?? null) : (crawledDom.comments.find((entry) => entry.comment.anchor === anchor)?.avatarSrc ?? avatarSrcFor(anchor))),
     checkAvatarFor: (reporterId, name) => checkAvatarOf(reporterId, name),
     checksRing,
     comments,
