@@ -63,6 +63,7 @@ const PERSONAL_KEYS = [
   'groupHidden',
   'expandedByDefault',
   'hideCommentLines',
+  'hideImportLines',
   'hideLargeDiffs',
   'showListStats',
   'hideWhitespace',

@@ -3,8 +3,7 @@ import type { FlowComponent, FlowEdge, FlowRoute } from '@geld/core/file-flow';
 import { formatCount } from '@geld/core/format';
 import { createElement, OWN_UI_ATTRIBUTE, svgFromString } from '../dom';
 import { cancelIdle, whenIdle } from '../../lib/idle';
-import { looksLikeHtml } from '../../lib/http';
-import { pageFetch } from '../page-fetch';
+import { rawUrl, readFlowFile } from '../flow-file';
 import { ICON_CHEVRON_DOWN, ICON_FILE_ADDED, ICON_FILE_MODIFIED, ICON_FILE_MOVED, ICON_FILE_REMOVED, ICON_WORKFLOW, ICON_X } from '../ui/icons';
 import { countUsage } from '../../lib/usage-count';
 
@@ -57,9 +56,7 @@ const PAD = 28;
 const PORT_SPREAD = 12;
 const CORNER = 8;
 const MAX_READS = 160;
-const MAX_BYTES = 400_000;
 const CONCURRENT_READS = 6;
-const READ_TIMEOUT_MS = 15_000;
 /** Reads at a time before the dialog is opened: the diagram is prepared in the background without crowding the page's own requests. */
 const PREFETCH_READS = 2;
 const PREFETCH_IDLE_MS = 2000;
@@ -181,10 +178,6 @@ function forgetReads(): void {
   readGeneration += 1;
 }
 
-function rawUrl(origin: string, repo: string, revision: string, path: string): string {
-  return `${origin}/${repo}/raw/${encodeURIComponent(revision)}/${path.split('/').map(encodeURIComponent).join('/')}`;
-}
-
 function request(origin: string, repo: string, revision: string, path: string): Read {
   const key = `${origin}/${repo}@${revision}:${path}`;
   const known = reads.get(key);
@@ -205,7 +198,7 @@ function pump(): void {
     const land = (read: Read): void => {
       if (generation === readGeneration) reads.set(job.key, read);
     };
-    void fetchText(job.url)
+    void readFlowFile(job.url)
       .then((text) => land(text === null ? { state: 'failed' } : { state: 'ready', imports: importSpecifiers(job.path, text) }))
       .catch(() => land({ state: 'failed' }))
       .finally(() => {
@@ -214,27 +207,6 @@ function pump(): void {
         pump();
       });
   }
-}
-
-/** A read that has not answered by then counts as failed: the diagram waits for every read, so one stalled download must not hold it. */
-async function fetchText(url: string): Promise<string | null> {
-  let timer = 0;
-  const deadline = new Promise<null>((resolve) => {
-    timer = window.setTimeout(() => resolve(null), READ_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([readText(url), deadline]);
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-async function readText(url: string): Promise<string | null> {
-  const response = await pageFetch(url, { credentials: 'same-origin', redirect: 'follow' });
-  if (!response.ok) return null;
-  const text = await response.text();
-  if (text.length > MAX_BYTES || looksLikeHtml(response.headers.get('content-type'), text)) return null;
-  return text;
 }
 
 interface Reading {

@@ -40,7 +40,7 @@ export async function pageFetch(path: string | URL, init?: RequestInit): Promise
     const value = answer.headers.get(name);
     if (value !== null) headers[name] = value;
   }
-  const body = NULL_BODY_STATUSES.has(answer.status) ? null : await untilAborted(answer.text(), signal);
+  const body = NULL_BODY_STATUSES.has(answer.status) ? null : new Uint8Array(await untilAborted(answer.arrayBuffer(), signal));
   signal?.throwIfAborted();
   return new Response(body, { status: answer.status, statusText: answer.statusText, headers });
 }

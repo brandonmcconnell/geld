@@ -1,6 +1,7 @@
-import { categoryById } from '@geld/core';
+import { parseImportDiff } from '@geld/core/import-diff';
+import { categoryById, createMatcher, DEFAULT_SETTINGS } from '@geld/core';
 import { describe, expect, it } from 'vitest';
-import { buildBreakdown, filesCountedLike, hiddenLabel, hiddenNounPlural } from './breakdown';
+import { breakdownFromFiles, buildBreakdown, filesCountedLike, hiddenLabel, hiddenNounPlural } from './breakdown';
 
 const tests = categoryById('tests');
 const generated = categoryById('generated');
@@ -51,4 +52,24 @@ describe('filesCountedLike', () => {
     expect(filesCountedLike(files, { files: 2, additions: 19, deletions: 11 })[1]?.additions).toBe(12);
     expect(filesCountedLike(files, { files: 2, additions: 27, deletions: 21 })[1]?.additions).toBe(22);
   });
+});
+
+it('subtracts only folds still visible with whitespace ignored', () => {
+  const raw = parseImportDiff(`diff --git a/a.ts b/a.ts
+@@ -1,5 +1,5 @@
+-import 'a';
+-import 'old';
+-// hello
+-const n = 1;
++  import 'a';
++import 'new';
++  // hello
++const n = 2;
+ run();
+`);
+  const settings = { ...DEFAULT_SETTINGS, hideImportLines: true, hideCommentLines: true };
+  const matcher = createMatcher(settings);
+  const filtered = filesCountedLike(raw, { files: 1, additions: 2, deletions: 2 });
+  expect(breakdownFromFiles(filtered, matcher, settings).hidden.lines).toEqual({ additions: 1, deletions: 1, hasImports: true });
+  expect(breakdownFromFiles(raw, matcher, settings).hidden.lines).toEqual({ additions: 3, deletions: 3, hasImports: true });
 });

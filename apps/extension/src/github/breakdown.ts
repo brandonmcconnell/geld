@@ -1,6 +1,6 @@
 import type { HiddenCategory } from '@geld/core';
 import { CATEGORY_IDS } from '@geld/core';
-import type { CommentLines, FileStats } from '@geld/core';
+import type { CommentLines, FileStats, GeldSettings } from '@geld/core';
 import type { ChangeTotals } from '@geld/core';
 import { addTotals, EMPTY_TOTALS, formatCount, pluralize, subtractTotals } from '@geld/core';
 import type { PathMatcher } from '@geld/core';
@@ -11,8 +11,9 @@ export interface CategoryTotals {
   readonly paths: readonly string[];
 }
 
-/** Comment-only lines collapsed inside files that stay visible. */
+/** Changed lines collapsed inside files that stay visible. */
 export interface HiddenLines {
+  readonly hasImports?: boolean;
   readonly additions: number;
   readonly deletions: number;
 }
@@ -26,7 +27,7 @@ export interface HiddenBreakdown {
   readonly categories: readonly CategoryTotals[];
   /** Some hidden files could not report their line counts (binary files). */
   readonly incomplete: boolean;
-  /** The part of `totals` that is comment-only lines inside visible files. */
+  /** The part of `totals` that is folded inside visible files. */
   readonly lines: HiddenLines;
   /**
    * Files GitHub's own file filter took off the page (not in `totals`: they
@@ -47,10 +48,22 @@ export interface Classified {
   readonly path: string;
   readonly category: HiddenCategory | null;
   readonly stats: { readonly additions: number; readonly deletions: number } | null;
-  /** Comment-only lines to collapse when the file stays visible (only set when that setting is on). */
-  readonly commentLines?: CommentLines;
+  readonly foldedLines?: FoldedLines | undefined;
   /** GitHub's file filter hides this file; it counts as neither visible nor Geld-hidden. */
   readonly filtered?: boolean;
+}
+
+export type LineFoldingSettings = Pick<GeldSettings, 'hideCommentLines' | 'hideImportLines'>;
+
+export interface FoldedLines {
+  readonly comments?: CommentLines | undefined;
+  readonly imports?: CommentLines | undefined;
+}
+
+export function foldedLinesFor(file: FileStats | undefined, settings: LineFoldingSettings): FoldedLines | undefined {
+  const comments = settings.hideCommentLines ? file?.commentLines : undefined;
+  const imports = settings.hideImportLines ? file?.importLines : undefined;
+  return comments === undefined && imports === undefined ? undefined : { comments, imports };
 }
 
 /** Aggregate already-classified files into a breakdown. */
@@ -66,10 +79,15 @@ export function buildBreakdown(items: readonly Classified[]): HiddenBreakdown {
       continue;
     }
     if (item.category === null) {
-      if (item.commentLines !== undefined) {
-        const delta = { files: 0, additions: item.commentLines.added.length, deletions: item.commentLines.removed.length };
+      if (item.foldedLines !== undefined) {
+        const { comments, imports } = item.foldedLines;
+        const delta = {
+          files: 0,
+          additions: new Set([...(comments?.added ?? []), ...(imports?.added ?? [])]).size,
+          deletions: new Set([...(comments?.removed ?? []), ...(imports?.removed ?? [])]).size,
+        };
         totals = addTotals(totals, delta);
-        lines = { additions: lines.additions + delta.additions, deletions: lines.deletions + delta.deletions };
+        lines = { additions: lines.additions + delta.additions, deletions: lines.deletions + delta.deletions, ...(lines.hasImports || imports ? { hasImports: true } : {}) };
       }
       continue;
     }
@@ -89,6 +107,23 @@ export function buildBreakdown(items: readonly Classified[]): HiddenBreakdown {
   return { totals, incomplete, categories, lines, filtered };
 }
 
+export function withoutWhitespace(file: FileStats): FileStats {
+  if (!file.ignoringWhitespace) return file;
+  if (!file.whitespaceLines) return { ...file, ...file.ignoringWhitespace };
+  const { commentLines, importLines, ...rest } = file;
+  const omittedAdded = new Set(file.whitespaceLines.added);
+  const omittedRemoved = new Set(file.whitespaceLines.removed);
+  const visible = (lines: CommentLines | undefined) => {
+    if (!lines) return undefined;
+    const added = lines.added.filter(line => !omittedAdded.has(line));
+    const removed = lines.removed.filter(line => !omittedRemoved.has(line));
+    return added.length || removed.length ? { added, removed } : undefined;
+  };
+  const imports = visible(importLines);
+  const comments = visible(commentLines);
+  return { ...rest, ...file.ignoringWhitespace, ...(imports && { importLines: imports }), ...(comments && { commentLines: comments }) };
+}
+
 /**
  * The diff's files counted as GitHub's own totals count them. While GitHub hides whitespace changes (`?w=1`, or the
  * reader's saved preference) its numbers leave whitespace-only edits out and the `.diff` never does, so what Geld hides
@@ -96,7 +131,7 @@ export function buildBreakdown(items: readonly Classified[]): HiddenBreakdown {
  */
 export function filesCountedLike(files: readonly FileStats[], totals: ChangeTotals | null): readonly FileStats[] {
   if (totals === null || !files.some((file) => file.ignoringWhitespace !== undefined)) return files;
-  const ignoring = files.map((file) => (file.ignoringWhitespace === undefined ? file : { ...file, ...file.ignoringWhitespace }));
+  const ignoring = files.map(withoutWhitespace);
   const off = (list: readonly FileStats[]): number => {
     const sum = list.reduce((acc, file) => ({ additions: acc.additions + file.additions, deletions: acc.deletions + file.deletions }), { additions: 0, deletions: 0 });
     return Math.abs(sum.additions - totals.additions) + Math.abs(sum.deletions - totals.deletions);
@@ -104,11 +139,11 @@ export function filesCountedLike(files: readonly FileStats[], totals: ChangeTota
   return off(ignoring) < off(files) ? ignoring : files;
 }
 
-/** Classify raw diff statistics (from a `.diff`) with a matcher; `hideCommentLines` also collapses comment-only lines of visible files. */
+/** Classify raw diff statistics (from a `.diff`) with a matcher. */
 export function breakdownFromFiles(
   files: readonly FileStats[],
   matcher: PathMatcher,
-  hideCommentLines = false,
+  settings: LineFoldingSettings,
   filteredPaths: ReadonlySet<string> | null = null,
 ): { readonly all: ChangeTotals; readonly hidden: HiddenBreakdown } {
   let all: ChangeTotals = EMPTY_TOTALS;
@@ -119,8 +154,8 @@ export function breakdownFromFiles(
       classified.push({ path: file.path, category: null, stats: file, filtered: true });
       continue;
     }
-    const item: Classified = { path: file.path, category: matcher.categorizeFile(file), stats: file };
-    classified.push(hideCommentLines && file.commentLines !== undefined ? { ...item, commentLines: file.commentLines } : item);
+    const category = matcher.categorizeFile(file);
+    classified.push({ path: file.path, category, stats: file, foldedLines: category === null ? foldedLinesFor(file, settings) : undefined });
   }
   return { all, hidden: buildBreakdown(classified) };
 }
@@ -169,7 +204,7 @@ export interface StatsBreakdown {
   readonly visible: ChangeTotals;
   readonly hidden: ChangeTotals;
   readonly all: ChangeTotals;
-  /** Comment-only lines collapsed inside visible files (part of `hidden`'s line counts). */
+  /** Changed lines collapsed inside visible files (part of `hidden`'s line counts). */
   readonly lines: HiddenLines;
   /** Files GitHub's own filter hides (not part of `hidden`). */
   readonly filtered: ChangeTotals;

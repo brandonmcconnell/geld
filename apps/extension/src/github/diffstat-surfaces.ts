@@ -1,6 +1,7 @@
 import type { Catalog, DiffstatSurfaceSpec, PathMatcher, RepoRule } from '@geld/core';
 import { decideRepo } from '@geld/core';
 import { mark } from '../lib/perf';
+import type { LineFoldingSettings } from './breakdown';
 import { breakdownFromFiles } from './breakdown';
 import type { DiffSource } from './diff-source';
 import { applyHeaderStats, statGroupFrom } from './header-stats';
@@ -53,7 +54,7 @@ export interface DiffstatSurfaceOptions {
   readonly matcherFor: (repo: string) => PathMatcher;
   readonly repoRules: readonly RepoRule[];
   readonly diffSource: DiffSource;
-  readonly hideCommentLines: boolean;
+  readonly foldSettings: LineFoldingSettings;
 }
 
 /** Rewrite every catalog-described diffstat on the page whose diff is available; request the rest. */
@@ -67,7 +68,7 @@ export function applyDiffstatSurfaces(options: DiffstatSurfaceOptions): void {
       const state = options.diffSource.request(subject.diffUrl, subject.sha);
       if (state.status !== 'ready') continue;
       const matcher = options.matcherFor(subject.repo);
-      const { hidden } = breakdownFromFiles(state.files, matcher, options.hideCommentLines);
+      const { hidden } = breakdownFromFiles(state.files, matcher, options.foldSettings);
       // Idempotent per host: the same subject with the same numbers is left alone; a re-rendered hovercard is a new host.
       const signature = `${subject.diffUrl}|${hidden.totals.files}|${hidden.totals.additions}|${hidden.totals.deletions}|${hidden.filtered.files}`;
       if (host.getAttribute(ATTR_SUBJECT) === signature) continue;

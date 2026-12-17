@@ -1410,7 +1410,8 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   Parsed diffs are cached in `storage.local` as `github:{owner}:{repo}:{pull}:{sha}` (`…:commit:{sha}` for commits;
   `github@{host}:` on Enterprise);
   writing a new SHA for the same pull drops the old one.
-  **Header counts on PR/commit pages come only from that diff, never from the DOM**, so they change at most once (GitHub's number → ours);
+  **Header counts on PR/commit pages come only from that diff, never from the DOM**, with import folding on, the page can update its counts again once it verifies clipped import statements.
+  List chips and commit hovers use patch facts and skip these raw-file reads.
   **A Files tab narrowed to one commit or a range** (`/changes/<sha>`, `/files/<before>..<head>`) reads that commit's diff (`/commit/<sha>.diff`) or the range's (`/compare/<before>..<head>.diff`, the direct comparison of its ends), keyed by that commit or the range's head (`PageInfo.commits`, `narrowedHead`), and the header settled for one diff is never re-asserted on another (`settledHeader.diffUrl`): it used to read the whole pull request's diff there, so every commit and range showed the pull request's counts.
   Only the diff is keyed by the narrowed commit (`diffShaFor`): a review sent from that tab still names the pull request's head (`headShaFor`), since GitHub reviews the pull request, not the commit in view.
   DOM totals are used only where no commit key exists (compare pages).
@@ -1865,6 +1866,11 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   the header/PR-list path (`breakdownFromFiles`) passes the diff's `FileStats` directly, and `GeldController.classify` looks entries and tree rows up in `diffFacts` (the page's diff by path, requested whenever the category is on) falling back to GitHub's displayed counts.
   The React adapter reads a renamed file's *new* path from the heading's screen-reader sentence, since the diff and the tree know it by that name.
   Do not reuse the id `changes` for a category: the sidebar's own "Changes" panel is keyed on it.
+  The extension's import-line setting folds static imports and standalone exports in JavaScript and TypeScript, plus import declarations in Python, Go, and PHP.
+  For a patch showing only part of an import list, Flow and line folding share the head file read, checked against the patch’s blob id before reversing the edits to recover the removed lines.
+  The diff page asks for the reverse patch only with import folding on and a known head, including the commit in a comparison permalink.
+  Where patch facts are missing, `renderedImportLines` can fold declarations visible from the start of a rendered file.
+  When that setting is on, Trivial changes also picks up files whose changed lines are all foldable imports or exports, including comment lines if their folding switch is on too.
 - **Preview deployments are a row of their own** (`@geld/review/previews.ts`, `Previews` status row in `panel.ts`).
   Hosting bots post one comment per project or a table of projects and edit it in place;
   `parsePreviews(doc)` reads them into `{ host, project, status, url, inspectUrl, anchor }` from a `PreviewDoc` (text + links + images) that the Action builds from markdown (`previewDocFromMarkdown`) and the extension from the rendered body (`previewDocOf` in crawler.ts — which writes a rendered table's rows as `| a | b |` lines via `textWithTableRows`, the shape markdown has, so a status cell is found beside its project on the page too).
@@ -2003,8 +2009,8 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   `parseUnifiedDiff` also records, per file, the changed lines that hold no code outside comments (language by file name;
   unknown languages are skipped;
   blank changed lines count) as `FileStats.commentLines` (`added` = new-file numbers, `removed` = old-file numbers, dropped above 2000) and tags the `comments` kind when every changed line is one.
-  With the `hideCommentLines` setting on, `GeldController.classifyEntries` attaches them to visible entries and `applyCommentRows` collapses the matching `tr`s by GitHub's own line anchors (`diff-<digest>R30`: `data-line-anchor` in the React view, `id` in the classic one;
-  a split-view row is collapsed only when every line it shows is comment-only), inserting one note row per run with a "Show" button (`shownCommentRuns` keeps opened runs open across re-renders).
+  With the `hideCommentLines` setting on, `GeldController.classifyEntries` attaches them to visible entries and `applyFoldedRows` collapses the matching `tr`s by GitHub's own line anchors (`diff-<digest>R30`: `data-line-anchor` in the React view, `id` in the classic one;
+  a split-view row is collapsed only when every line it shows is comment-only), inserting one note row per run with a "Show" button (`shownLineRuns` keeps opened runs open across re-renders).
   The counts flow through `HiddenBreakdown.lines` (also folded into `totals`), so header, chips and tooltip agree.
 - **A PDF GitHub would only download opens in Geld's PDF viewer** (`src/github/pdf-links.ts`, `attachment-pdf.ts`, `entrypoints/pdf-viewer/`, setting `attachmentLightbox`).
   An upload (`user-attachments/files/…pdf`, `owner/repo/files/…pdf`) is served from `objects.githubusercontent.com` with `Content-Disposition: attachment`, and a raw repository file as `application/octet-stream`, so a click on either downloaded it;

@@ -1,4 +1,7 @@
 import { parseUnifiedDiff } from './diff-parse';
+import { fullImportFacts, parseImportDiff } from './import-diff';
+import { createMatcher } from './matcher';
+import { DEFAULT_SETTINGS } from './settings';
 
 const SAMPLE = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -54,6 +57,91 @@ index 6666666..7777777 100644
 +const x = [1,2];
 `;
 
+describe('import and export changes', () => {
+  const files = parseImportDiff(`diff --git a/src/mixed.tsx b/src/mixed.tsx
+@@ -1,4 +1,9 @@
+ import type {
+-  OldType,
++  NewType,
+ } from './types';
+-export { old } from './old';
++import './effects';
++export { replacement };
++export * as shared from './shared';
++export type { Model } from './models';
++export const value = 42;
++void import('./lazy');
+diff --git a/src/barrel.ts b/src/barrel.ts
+@@ -1 +1 @@
+-export * from './old'
++export * from './new'
+diff --git a/src/notes.ts b/src/notes.ts
+@@ -1,0 +1,4 @@
++import data from './data.json'
++  with { type: 'json' };
++
++// Follow the type definitions.
+`);
+
+  it('recovers changes in the middle of a list on each side, even when an earlier edit shifts it', () => {
+    const [file] = parseImportDiff(`diff --git a/library.ts b/library.ts
+index 1234567..7654321 100644
+@@ -1,1 +0,0 @@
+-// old heading
+@@ -6,2 +5,3 @@
+-  Old,
++  First,
++  Second,
+   Unchanged,
+`, { includeImportContext: true });
+    if (!file) throw new Error('missing file');
+    expect(file.importLines).toBeUndefined();
+    const head = ["export type {", '  A,', '  B,', '  C,', '  First,', '  Second,', '  Unchanged,', "} from './types'"].join('\n');
+    const facts = fullImportFacts(file, head);
+    expect(facts.importLines).toEqual({ added: [5, 6], removed: [6] });
+    expect(facts.importChange).toBe('with-comments');
+    expect(fullImportFacts(file, head.replace('export type {', 'const record = {')).importChange).toBeUndefined();
+  });
+
+  it('maps only changed lines in complete statements, using context from each side', () => {
+    expect(files[0]?.importLines).toEqual({ added: [2, 4, 5, 6, 7], removed: [2, 4] });
+    expect(files[0]?.importChange).toBeUndefined();
+    expect(files[0]?.removedImports).toEqual(['./old']);
+    expect(files[2]?.importLines).toEqual({ added: [1, 2], removed: [] });
+  });
+
+  it('uses Trivial changes when the active line folds cover every change', () => {
+    const settings = { ...DEFAULT_SETTINGS, hideImportLines: true, categories: { trivial: true } };
+    const categories = (options: typeof settings) => files.map((file) => createMatcher(options).categorizeFile(file)?.id);
+    expect(categories(settings)).toEqual([undefined, 'trivial', undefined]);
+    expect(categories({ ...settings, hideCommentLines: true })).toEqual([undefined, 'trivial', 'trivial']);
+    expect(categories({ ...settings, hideImportLines: false })).toEqual([undefined, undefined, undefined]);
+    expect(categories({ ...settings, categories: { trivial: false } })).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('keeps dynamic or inline code, JSX text, comments and templates outside import folds', () => {
+    const [file] = parseImportDiff(`diff --git a/src/code.tsx b/src/code.tsx
+@@ -0,0 +1,14 @@
++import './one'; handleChange();
++import './two'; // side effect
++const snippet = \`
++export * from './snippet';
++\`;
++/*
++import './example';
++*/
++const view = <pre>
++import './jsx-text';
++</pre>;
++const library = require('./library');
++export default () => import('./dynamic');
++export const count = 1;
+`);
+    expect(file?.importLines).toBeUndefined();
+    expect(file?.importChange).toBeUndefined();
+  });
+});
+
 describe('parseUnifiedDiff', () => {
   const files = parseUnifiedDiff(SAMPLE);
 
@@ -70,7 +158,7 @@ describe('parseUnifiedDiff', () => {
   });
 
   it('counts additions and deletions across multiple hunks', () => {
-    expect(files[0]).toEqual({ path: 'src/a.ts', additions: 3, deletions: 2, status: 'modified' });
+    expect(files[0]).toMatchObject({ path: 'src/a.ts', additions: 3, deletions: 2, status: 'modified' });
   });
 
   it('does not mistake in-hunk lines for file headers', () => {

@@ -19,6 +19,10 @@
     "vitest": "^5.0.0"
   },
   "dependencies": {
+    "@lezer/go": "1.0.2",
+    "@lezer/javascript": "1.5.8",
+    "@lezer/php": "1.0.6",
+    "@lezer/python": "1.1.21",
     "yaml": "^2.9.0"
   }
 }
