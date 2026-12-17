@@ -19,7 +19,8 @@ import { ICON_CHEVRON_RIGHT } from './icons';
 export const ATTR_TEST_FOLD = 'data-geld-test-fold';
 const ATTR_TEST_ROW = 'data-geld-test-row';
 const ROW_CLASS = 'geld-test-row';
-const CODE = '.blob-code-inner, .diff-text-inner';
+// GitHub's classes until Dec 2026, then CSS-module classes with stable data attributes (`data-diff-text-inner`).
+const CODE = '.blob-code-inner, .diff-text-inner, [data-diff-text-inner]';
 
 interface ReadLine {
   readonly line: OutlineLine;
@@ -37,6 +38,8 @@ function codeCellOf(cell: Element): Element | null {
 }
 
 function changeOf(code: Element): 'addition' | 'deletion' | null {
+  const typed = code.querySelector('code[data-diff-type]')?.getAttribute('data-diff-type');
+  if (typed === 'addition' || typed === 'deletion') return typed;
   const marker = code.querySelector('[data-code-marker]')?.getAttribute('data-code-marker');
   if (marker === '+') return 'addition';
   if (marker === '-') return 'deletion';
@@ -46,7 +49,7 @@ function changeOf(code: Element): 'addition' | 'deletion' | null {
   return null;
 }
 
-const isHunk = (cell: Element): boolean => /\bhunk\b|-hunk\b|hunk-/.test(cell.className);
+const isHunk = (cell: Element): boolean => /\bhunk\b|-hunk\b|hunk-/.test(cell.className) || /hunk/i.test(cell.getAttribute('data-diff-cell') ?? '') || cell.querySelector('code[data-diff-type*="hunk" i]') !== null;
 
 interface Found {
   readonly key: string;
@@ -68,7 +71,8 @@ function rowLines(row: HTMLTableRowElement, anchor: string): readonly Found[] {
   if (reactCells.length > 0) {
     const split = reactCells.length > 1;
     for (const code of reactCells) {
-      const numbers = /l:(\d+)-r:(\d+)/.exec(code.getAttribute('data-diff-line-key') ?? '');
+      // A line one side lacks names it `null` there (`b:1-l:null-r:1` for an added line, since Dec 2026).
+      const numbers = /l:(\d+|null)-r:(\d+|null)/.exec(code.getAttribute('data-diff-line-key') ?? '');
       if (numbers === null) continue;
       const change = changeOf(code);
       const half = code.getAttribute('data-diff-side');
@@ -76,6 +80,7 @@ function rowLines(row: HTMLTableRowElement, anchor: string): readonly Found[] {
         change === 'deletion' ? ['L'] : change === 'addition' ? ['R'] : split ? [half === 'left' ? 'L' : 'R'] : ['L', 'R'];
       for (const side of sides) {
         const number = Number(side === 'L' ? numbers[1] : numbers[2]);
+        if (!Number.isInteger(number) || number <= 0) continue;
         found.push({ key: `${side}${number}`, side, number, code, change });
       }
     }

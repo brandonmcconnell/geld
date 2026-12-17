@@ -13,7 +13,8 @@ hljs.registerLanguage('xml', xml);
 const SCOPES = ['plain', 'keyword', 'built_in', 'literal', 'number', 'string', 'comment', 'variable', 'subst', 'title', 'meta', 'attr'] as const;
 type Scope = (typeof SCOPES)[number];
 type DiffLanguage = 'bash' | 'javascript' | 'typescript';
-const DIFF_CODE = '.blob-code-inner[data-code-marker], .diff-text:not(.hunk) > .diff-text-inner:last-child';
+// GitHub's classes until Dec 2026, then CSS-module classes with stable data attributes (`code[data-diff-type]`).
+const DIFF_CODE = '.blob-code-inner[data-code-marker], .diff-text:not(.hunk) > .diff-text-inner:last-child, code[data-diff-type]:not([data-diff-type*="hunk" i]) > [data-diff-text-inner]';
 const NATIVE_TOKENS = `:is(${DIFF_CODE}) :is([class^="pl-"], [class*=" pl-"])`;
 const MAX_SOURCE_LENGTH = 100_000;
 const ATTR_DIFF_SYNTAX = 'data-geld-diff-syntax';
@@ -37,10 +38,23 @@ function linesOf(root: HTMLElement, side: 'L' | 'R'): Line[] {
   for (const content of root.querySelectorAll<HTMLElement>(DIFF_CODE)) {
     const cell = content.closest('td');
     if (cell === null) continue;
-    const code = content.closest('.diff-text');
-    const deleted = cell.classList.contains('blob-code-deletion') || code?.classList.contains('deletion') === true;
-    const added = cell.classList.contains('blob-code-addition') || code?.classList.contains('addition') === true;
+    const code = content.closest('.diff-text, code[data-diff-type]');
+    const type = code?.getAttribute('data-diff-type');
+    const deleted = cell.classList.contains('blob-code-deletion') || code?.classList.contains('deletion') === true || type === 'deletion';
+    const added = cell.classList.contains('blob-code-addition') || code?.classList.contains('addition') === true || type === 'addition';
     if ((side === 'L' && added) || (side === 'R' && deleted)) continue;
+    // The line key names both numbers, `null` on the side the line lacks (since Dec 2026, when the number cells lost
+    // their classes). A split row's halves each carry the key, so a half reads only its own side.
+    const key = /l:(\d+|null)-r:(\d+|null)/.exec(cell.getAttribute('data-diff-line-key') ?? '');
+    if (key !== null) {
+      const split = (cell.closest('tr')?.querySelectorAll(DIFF_CODE).length ?? 0) > 1;
+      if (split && cell.getAttribute('data-diff-side') !== (side === 'L' ? 'left' : 'right')) continue;
+      const keyed = Number(side === 'L' ? key[1] : key[2]);
+      if (!Number.isInteger(keyed) || keyed <= 0) continue;
+      const nodes = textNodes(content);
+      lines.push({ number: keyed, nodes, text: nodes.map((part) => part.text).join('') });
+      continue;
+    }
     const numbers: Element[] = [];
     for (let sibling = cell.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling) {
       if (sibling.matches('.blob-code, .diff-text-cell')) break;

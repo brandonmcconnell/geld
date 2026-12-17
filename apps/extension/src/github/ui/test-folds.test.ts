@@ -17,6 +17,49 @@ function addedFile(lines: readonly string[]): HTMLElement {
   return root;
 }
 
+/**
+ * A row of GitHub's Files changed view since Dec 2026 (geld#759): CSS-module classes, the line's numbers in
+ * `data-diff-line-key` with `null` on the side it lacks, its change on `code[data-diff-type]`. Unified view.
+ */
+function modernRow(old: number | null, next: number | null, text: string): string {
+  const type = old === null ? 'addition' : next === null ? 'deletion' : 'context';
+  const key = `b:1-l:${old ?? 'null'}-r:${next ?? 'null'}`;
+  const anchor = next === null ? `${ANCHOR}L${old}` : `${ANCHOR}R${next}`;
+  const marker = type === 'addition' ? '+' : type === 'deletion' ? '-' : ' ';
+  return `<tr class="diffLineRow__K43czL"><td class="newDiffLineNumber__zAip2k" data-diff-cell="line-number" data-diff-side="${next === null ? 'left' : 'right'}" data-diff-line-key="${key}">${next ?? old}</td><td class="diffTextCell__iDACzF" data-diff-cell="text" data-diff-line-key="${key}" data-line-anchor="${anchor}" data-diff-side="${next === null ? 'left' : 'right'}"><code class="diffText__zi7oZU" data-diff-type="${type}"><span class="diffTextMarker__-vA2jp" data-diff-text-marker="true">${marker}</span><div class="diffTextInner__YYVuoH" data-diff-text-inner="true">${text}</div></code></td></tr>`;
+}
+
+function modernFile(rows: readonly (readonly [number | null, number | null, string])[]): HTMLElement {
+  const root = document.createElement('div');
+  root.innerHTML = `<table><tbody>${rows.map(([old, next, text]) => modernRow(old, next, text)).join('')}</tbody></table>`;
+  document.body.append(root);
+  return root;
+}
+
+describe("GitHub's Files changed markup since Dec 2026", () => {
+  it('folds the tests of a new file, whose added lines have no old-side number', () => {
+    document.body.replaceChildren();
+    const lines = ["test('loads', () => {", '  expect(1).toBe(1);', '});', '', "test('batches', () => {", '  expect(2).toBe(2);', '});'];
+    const root = modernFile(lines.map((text, index) => [null, index + 1, text] as const));
+    applyTestFolds(root, ANCHOR, BUILT_IN_TEST_SYNTAXES, new Set());
+    expect([...root.querySelectorAll('tr[data-geld-test-row]')].map((row) => row.querySelector('.geld-test-row__title')?.textContent)).toEqual(['loads', 'batches']);
+    expect(root.querySelectorAll('tr[data-geld-test-fold="hidden"]').length).toBeGreaterThan(0);
+  });
+
+  it('folds a removed test by its old-side lines, which have no new-side number', () => {
+    document.body.replaceChildren();
+    const root = modernFile([
+      [1, 1, "describe('array', () => {"],
+      [2, null, "  it('spies', () => {"],
+      [3, null, '    expect(1).toBe(1);'],
+      [4, null, '  });'],
+      [5, 2, '});'],
+    ]);
+    applyTestFolds(root, ANCHOR, BUILT_IN_TEST_SYNTAXES, new Set());
+    expect([...root.querySelectorAll('tr[data-geld-test-row]')].map((row) => row.querySelector('.geld-test-row__title')?.textContent)).toEqual(['spies']);
+  });
+});
+
 describe('a comment-only run inside a folded test', () => {
   it('folds its note away with its lines, and the tests on either side still share one border', () => {
     document.body.replaceChildren();
