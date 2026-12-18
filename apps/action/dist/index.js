@@ -33512,7 +33512,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
   const countedSummaries = /* @__PURE__ */ new Set();
   const lastWordBy = /* @__PURE__ */ new Map();
   const refusedAt = /* @__PURE__ */ new Map();
-  const reactionEnded = /* @__PURE__ */ new Set();
+  const reactionEnded = /* @__PURE__ */ new Map();
   const answeredBy = /* @__PURE__ */ new Map();
   const refusedRuns = /* @__PURE__ */ new Map();
   const afterAnswer = (record4) => {
@@ -33555,7 +33555,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
         const acknowledged = viaWorkflow ? workflow === "queued" : askedBot?.acknowledges === "reaction" && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
-        if (answered?.said === "failed" || answered?.said === "done") reactionEnded.add(asked.id);
+        if (answered?.said === "failed" || answered?.said === "done") reactionEnded.set(asked.id, { said: answered.said, askedAt: Number.isNaN(at) ? null : at });
         if (answered?.said === "failed") {
           reported(asked.id, comment);
           if (!Number.isNaN(at)) refusedAt.set(asked.id, Math.max(at, refusedAt.get(asked.id) ?? Number.NEGATIVE_INFINITY));
@@ -33773,6 +33773,17 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
       byId.set(bot.id, { ...existing, runJudged: true });
       continue;
     }
+    const ended = reactionEnded.get(bot.id);
+    if (ended !== void 0 && (ended.askedAt === null || started >= ended.askedAt)) {
+      const said = checkVerdict.get(bot.id);
+      if (ended.said === "failed" || said === void 0 || said === "clean" || said === "running") {
+        byId.set(bot.id, { ...existing, runJudged: true });
+        continue;
+      }
+      const counted3 = said === "findings" ? checkCounts.get(bot.id) : void 0;
+      byId.set(bot.id, { id: bot.id, login: existing.login, verdict: said, ...counted3 === void 0 ? {} : { count: counted3 }, reviewedSha: existing.reviewedSha, checkName: check2.name, ...existing.sourceId === void 0 ? {} : { sourceId: existing.sourceId }, runJudged: true });
+      continue;
+    }
     if (ranForAnswer(bot.id, started)) {
       byId.set(bot.id, { ...afterAnswer(existing), runJudged: true });
       continue;
@@ -33822,7 +33833,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
     if (record4.verdict !== "findings" || seen === void 0 || seen.count <= 0) continue;
     byId.set(id, { ...record4, unthreaded: { count: seen.count, sourceId: seen.anchor, digest: seen.digest } });
   }
-  for (const id of reactionEnded) {
+  for (const id of reactionEnded.keys()) {
     const record4 = byId.get(id);
     if (record4 !== void 0 && record4.verdict !== "running" && record4.verdict !== "loading") byId.set(id, { ...record4, runJudged: true });
   }

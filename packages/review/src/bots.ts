@@ -1626,8 +1626,9 @@ export function verdictsFrom(
   /**
    * Bots whose latest request their own reaction answered done or failed (`reactionAnswer`): its run is over, so a
    * "Starting" line of theirs before the next request is more of that run, not a new one, and the verdict is judged.
+   * A reaction carries no time of its own, so the request's is kept: a check begun after it is that run's check.
    */
-  const reactionEnded = new Set<string>();
+  const reactionEnded = new Map<string, { readonly said: 'done' | 'failed'; readonly askedAt: number | null }>();
   /**
    * Requests a bot answered with no review ("Review finished"): when it was asked, when the answer was last written, and
    * whether that time is its rewrite (the run's finish) or only its first posting. A check that ran for that request ends
@@ -1702,7 +1703,7 @@ export function verdictsFrom(
         // A request, even a retry, asks for a new run: it is when this run was asked for.
         const acknowledged = viaWorkflow ? workflow === 'queued' : askedBot?.acknowledges === 'reaction' && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
-        if (answered?.said === 'failed' || answered?.said === 'done') reactionEnded.add(asked.id);
+        if (answered?.said === 'failed' || answered?.said === 'done') reactionEnded.set(asked.id, { said: answered.said, askedAt: Number.isNaN(at) ? null : at });
         if (answered?.said === 'failed') {
           // Its reaction says the run failed: answered as a refusal in words is, a review it made earlier still standing.
           reported(asked.id, comment);
@@ -2024,6 +2025,20 @@ export function verdictsFrom(
       byId.set(bot.id, { ...existing, runJudged: true });
       continue;
     }
+    // The check of a run the bot's own reaction ended: no report is awaited, the reaction was the end. A failed run keeps
+    // what its reaction left (an earlier review standing), and a done one takes the check's word only when it says more
+    // than "clean" (findings, a failure).
+    const ended = reactionEnded.get(bot.id);
+    if (ended !== undefined && (ended.askedAt === null || started >= ended.askedAt)) {
+      const said = checkVerdict.get(bot.id);
+      if (ended.said === 'failed' || said === undefined || said === 'clean' || said === 'running') {
+        byId.set(bot.id, { ...existing, runJudged: true });
+        continue;
+      }
+      const counted = said === 'findings' ? checkCounts.get(bot.id) : undefined;
+      byId.set(bot.id, { id: bot.id, login: existing.login, verdict: said, ...(counted === undefined ? {} : { count: counted }), reviewedSha: existing.reviewedSha, checkName: check.name, ...(existing.sourceId === undefined ? {} : { sourceId: existing.sourceId }), runJudged: true });
+      continue;
+    }
     // The run this check made was the one the bot answered with "Review finished": nothing new, so the run before it
     // stands rather than the check's bare conclusion.
     if (ranForAnswer(bot.id, started)) {
@@ -2099,7 +2114,7 @@ export function verdictsFrom(
   }
   // A run its bot's reaction ended is judged, whatever record stands for it (an earlier review a failure left standing,
   // one rebuilt from threads): a saved "running" gives way to it (`withLiveRuns`).
-  for (const id of reactionEnded) {
+  for (const id of reactionEnded.keys()) {
     const record = byId.get(id);
     if (record !== undefined && record.verdict !== 'running' && record.verdict !== 'loading') byId.set(id, { ...record, runJudged: true });
   }

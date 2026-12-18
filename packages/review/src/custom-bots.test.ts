@@ -136,6 +136,17 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([], [earlier, ask(['thumbs up']), again, next], HEAD, [], T0 + 3 * 60_000)[0]).toMatchObject({ verdict: 'running' });
   });
 
+  it('keeps what its reaction said over the check that ran for the request', () => {
+    useCustomBots([REACTING]);
+    const ran = (conclusion: RawCheckRun['conclusion']): RawCheckRun => check({ status: 'completed', conclusion, startedAt: at(-0.5), completedAt: at(-0.1) });
+    // Finished seconds ago: no report is awaited, the reaction was the end.
+    expect(verdictsFrom([ran('success')], [earlier, ask(['eyes', 'thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'clean', sourceId: 'issuecomment-10', runJudged: true });
+    // A failure keeps the review its reaction left standing, whatever the check concluded.
+    expect(verdictsFrom([ran('success')], [earlier, ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2, sourceId: 'issuecomment-1', runJudged: true });
+    // A done run whose check failed says more than "clean".
+    expect(verdictsFrom([ran('failure')], [earlier, ask(['thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'failed', runJudged: true });
+  });
+
   it('leaves reactions alone for a bot that names none', () => {
     useCustomBots([MY_REVIEWER]);
     expect(verdictsFrom([], [ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
