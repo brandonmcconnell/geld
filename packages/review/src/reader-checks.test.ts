@@ -16,7 +16,7 @@ function check(overrides: Partial<RawCheckRun> = {}): RawCheckRun {
 
 const earlier: BotComment = { author: 'my-reviewer[bot]', body: 'Found 2 issues in this change.', anchor: 'issuecomment-1', createdAt: at(-60) };
 
-describe('review bots the reader names by their check', () => {
+describe('review bots named by their check (the Action’s `extra-bots`)', () => {
   it('runs from the check alone, before the bot has posted anything', () => {
     expect(verdictsFrom([check()], [], HEAD, [], T0, { botChecks })).toEqual([
       expect.objectContaining({ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]', verdict: 'running', checkName: 'Review / Internal code review (pull_request)' }),

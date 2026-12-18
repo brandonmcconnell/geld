@@ -1311,42 +1311,6 @@ var init_change_kinds = __esm({
   }
 });
 
-// ../../packages/core/src/pr-authors.ts
-function escapeRegExp2(text) {
-  return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
-}
-function authorPatternToRegExp(pattern) {
-  return new RegExp(`^${pattern.split("*").map(escapeRegExp2).join(".*")}$`, "i");
-}
-function normalizeAuthorRule(line) {
-  const trimmed = line.trim();
-  if (trimmed === "" || trimmed.startsWith("#")) return null;
-  return trimmed.replace(/^@/, "");
-}
-function authorRuleProblem(line) {
-  const rule = normalizeAuthorRule(line);
-  if (rule === null) return null;
-  if (/\s/.test(rule)) return `"${rule}" contains whitespace; logins never do.`;
-  return null;
-}
-function compileAuthorRules(lines2) {
-  const rules = [];
-  for (const line of lines2) {
-    const rule = normalizeAuthorRule(line);
-    if (rule !== null && authorRuleProblem(rule) === null) rules.push({ raw: rule, regexp: authorPatternToRegExp(rule) });
-  }
-  if (rules.length === 0) return NEVER;
-  const explain = (login) => rules.find((rule) => rule.regexp.test(login))?.raw ?? null;
-  return { isEmpty: false, explain, hides: (login) => explain(login) !== null };
-}
-var NEVER;
-var init_pr_authors = __esm({
-  "../../packages/core/src/pr-authors.ts"() {
-    "use strict";
-    NEVER = { hides: () => false, explain: () => null, isEmpty: true };
-  }
-});
-
 // ../../packages/core/src/check-rules.ts
 function parseCheckRule(line) {
   const trimmed = line.trim();
@@ -1363,22 +1327,16 @@ function checkRulesOf(lines2) {
     return rule === null ? [] : [rule];
   });
 }
-function checkRuleProblem(line, label) {
+function checkRuleProblem(line) {
   const trimmed = line.trim();
   if (trimmed === "" || trimmed.startsWith("#")) return null;
-  const rule = parseCheckRule(trimmed);
-  if (rule === null) return `"${trimmed}" needs a ${label === "login" ? "login" : "name"} and a check, like "${label === "login" ? "my-reviewer[bot]" : "Bundle size"}: ${label === "login" ? "Internal code review" : "size-limit"}".`;
-  if (label === "login") {
-    if (rule.label.includes("*")) return `"${rule.label}" is a pattern; name the bot's login exactly.`;
-    return authorRuleProblem(rule.label);
-  }
-  return null;
+  return parseCheckRule(trimmed) === null ? `"${trimmed}" needs a name and a check, like "Bundle size: size-limit".` : null;
 }
-function escapeRegExp3(text) {
+function escapeRegExp2(text) {
   return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
 }
 function patternOf(check2) {
-  return new RegExp(`^${check2.trim().split("*").map(escapeRegExp3).join(".*")}$`, "i");
+  return new RegExp(`^${check2.trim().split("*").map(escapeRegExp2).join(".*")}$`, "i");
 }
 function namesOf(name) {
   const whole = name.replace(/\s+/g, " ").trim();
@@ -1410,7 +1368,6 @@ function checkRuleFor(rules, name) {
 var init_check_rules = __esm({
   "../../packages/core/src/check-rules.ts"() {
     "use strict";
-    init_pr_authors();
   }
 });
 
@@ -2892,8 +2849,6 @@ function normalizeSettings(value) {
     relatedLinks: bool(record4, "relatedLinks", DEFAULT_SETTINGS.relatedLinks),
     quickReview: bool(record4, "quickReview", DEFAULT_SETTINGS.quickReview),
     holdToMerge: bool(record4, "holdToMerge", DEFAULT_SETTINGS.holdToMerge),
-    reviewBots: isStringArray(record4.reviewBots) ? record4.reviewBots : DEFAULT_SETTINGS.reviewBots,
-    reviewBotChecks: isStringArray(record4.reviewBotChecks) ? record4.reviewBotChecks : DEFAULT_SETTINGS.reviewBotChecks,
     reportChecks: isStringArray(record4.reportChecks) ? record4.reportChecks : DEFAULT_SETTINGS.reportChecks,
     previewChecks: isStringArray(record4.previewChecks) ? record4.previewChecks : DEFAULT_SETTINGS.previewChecks,
     aiEnabled: bool(record4, "aiEnabled", DEFAULT_SETTINGS.aiEnabled),
@@ -3010,8 +2965,6 @@ var init_settings = __esm({
       relatedLinks: true,
       quickReview: true,
       holdToMerge: false,
-      reviewBots: [],
-      reviewBotChecks: [],
       reportChecks: [],
       previewChecks: [],
       aiEnabled: false,
@@ -3064,8 +3017,7 @@ function usageSettingsOf(settings) {
     repoRules: capped(settings.repoRules.length),
     hiddenAuthors: capped(settings.hiddenAuthors.length),
     enterpriseHosts: capped(settings.enterpriseHosts.length),
-    testSyntaxes: capped(settings.testSyntaxes.length),
-    reviewBots: capped(settings.reviewBots.length)
+    testSyntaxes: capped(settings.testSyntaxes.length)
   };
   return {
     toggles,
@@ -3195,8 +3147,7 @@ var init_usage_settings = __esm({
       "repoRules",
       "hiddenAuthors",
       "enterpriseHosts",
-      "testSyntaxes",
-      "reviewBots"
+      "testSyntaxes"
     ];
     USAGE_COUNTERS = [
       "diff_pages",
@@ -3454,6 +3405,42 @@ var init_format = __esm({
   }
 });
 
+// ../../packages/core/src/pr-authors.ts
+function escapeRegExp3(text) {
+  return text.replace(/[\\^$.+?()|[\]{}]/g, "\\$&");
+}
+function authorPatternToRegExp(pattern) {
+  return new RegExp(`^${pattern.split("*").map(escapeRegExp3).join(".*")}$`, "i");
+}
+function normalizeAuthorRule(line) {
+  const trimmed = line.trim();
+  if (trimmed === "" || trimmed.startsWith("#")) return null;
+  return trimmed.replace(/^@/, "");
+}
+function authorRuleProblem(line) {
+  const rule = normalizeAuthorRule(line);
+  if (rule === null) return null;
+  if (/\s/.test(rule)) return `"${rule}" contains whitespace; logins never do.`;
+  return null;
+}
+function compileAuthorRules(lines2) {
+  const rules = [];
+  for (const line of lines2) {
+    const rule = normalizeAuthorRule(line);
+    if (rule !== null && authorRuleProblem(rule) === null) rules.push({ raw: rule, regexp: authorPatternToRegExp(rule) });
+  }
+  if (rules.length === 0) return NEVER;
+  const explain = (login) => rules.find((rule) => rule.regexp.test(login))?.raw ?? null;
+  return { isEmpty: false, explain, hides: (login) => explain(login) !== null };
+}
+var NEVER;
+var init_pr_authors = __esm({
+  "../../packages/core/src/pr-authors.ts"() {
+    "use strict";
+    NEVER = { hides: () => false, explain: () => null, isEmpty: true };
+  }
+});
+
 // ../../packages/core/src/settings-validate.ts
 function testSyntaxProblem(line) {
   const parsed = parseTestSyntax(line);
@@ -3637,10 +3624,8 @@ function collectSettingsIssues(value, path = "settings", catalog = BUNDLED_CATAL
   checkStringList(issues, `${path}.repoRules`, value.repoRules, repoRuleProblem);
   checkStringList(issues, `${path}.hiddenAuthors`, value.hiddenAuthors, authorRuleProblem);
   checkStringList(issues, `${path}.testSyntaxes`, value.testSyntaxes, testSyntaxProblem);
-  checkStringList(issues, `${path}.reviewBots`, value.reviewBots, authorRuleProblem);
-  checkStringList(issues, `${path}.reviewBotChecks`, value.reviewBotChecks, (line) => checkRuleProblem(line, "login"));
-  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, (line) => checkRuleProblem(line, "title"));
-  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, (line) => checkRuleProblem(line, "title"));
+  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, checkRuleProblem);
+  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, checkRuleProblem);
   checkStringList(issues, `${path}.enterpriseHosts`, value.enterpriseHosts, hostProblem);
   return issues;
 }
@@ -12361,36 +12346,6 @@ var init_settings_schema = __esm({
             label: "Hold \u2318 to merge from the status pill",
             description: "While \u2318 (Ctrl on Windows and Linux) is held, the pull request\u2019s status pill becomes a Merge button whenever GitHub would merge it now. Off, the pill only opens its menu of statuses.",
             popup: false
-          },
-          {
-            kind: "list",
-            key: "reviewBots",
-            label: "Extra review bots",
-            description: "Logins to treat as review bots on top of the built-in list (Bugbot, Greptile, Copilot, CodeRabbit, Codex, Devin, Gemini).",
-            popup: false,
-            rows: 3,
-            placeholder: "my-reviewer[bot]",
-            syntax: [
-              "A login as GitHub shows it: `my-bot[bot]`. Built-in bots do not need to be listed.",
-              "`*` is allowed the same way as hidden authors. Lines starting with `#` are comments.",
-              "For a bot the whole team uses, declare it in the repository or organization `.github/geld.yml` under `customBots` instead, with its checks and triggers. This list is for bots only you follow."
-            ],
-            saveLabel: "Save bots"
-          },
-          {
-            kind: "list",
-            key: "reviewBotChecks",
-            label: "Review bot checks",
-            description: "The check that tracks a bot\u2019s review. While it runs, the bot\u2019s pill in Review bots reads running, even before the bot posts. Once it finishes, its result stands until the bot\u2019s comments say more.",
-            popup: false,
-            rows: 3,
-            placeholder: "my-reviewer[bot]: Internal code review",
-            syntax: [
-              "One bot per line, its login then the check: `my-reviewer[bot]: Internal code review`. The bot needs no line in Extra review bots.",
-              "A bot declared under `customBots` in the repository or organization `.github/geld.yml` brings its checks with it, for everyone.",
-              "Check names ignore case, and `*` matches anything. A GitHub Actions job matches by its job name too. Lines starting with `#` are comments."
-            ],
-            saveLabel: "Save checks"
           },
           {
             kind: "list",

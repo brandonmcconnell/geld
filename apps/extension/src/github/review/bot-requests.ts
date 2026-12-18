@@ -1,4 +1,3 @@
-import type { CheckRule } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
 import { ACK_GRACE_MS, STATUS_LINE_STALE_MS, botById, reactionAnswer, botForCheck, botsTriggeredBy, geldRunAnswer, geldRunBots, isTriggerComment } from '@geld/review';
 
@@ -41,13 +40,13 @@ interface Ask {
  * as `verdictsFrom` reads them ("the previous bugbot run found nothing" is
  * prose), never a thread reply and never a bot asking itself.
  */
-function triggerAsks(comments: readonly BotComment[], extraLogins: readonly string[]): ReadonlyMap<string, readonly Ask[]> {
+function triggerAsks(comments: readonly BotComment[]): ReadonlyMap<string, readonly Ask[]> {
   const asks = new Map<string, Ask[]>();
   for (const comment of comments) {
-    if (comment.resolved !== undefined || !isTriggerComment(comment.body, extraLogins)) continue;
+    if (comment.resolved !== undefined || !isTriggerComment(comment.body)) continue;
     const at = timeOf(comment.createdAt);
     if (Number.isNaN(at)) continue;
-    for (const { id, login } of botsTriggeredBy(comment.body, extraLogins)) {
+    for (const { id, login } of botsTriggeredBy(comment.body)) {
       if (speaksAs(id, login)(comment.author)) continue;
       const list = asks.get(id) ?? [];
       list.push({ at, comment, login });
@@ -59,8 +58,8 @@ function triggerAsks(comments: readonly BotComment[], extraLogins: readonly stri
 }
 
 /** The trigger comments on the page for each bot, by anchor: what a click records as already there (`BotRequestClick.before`). */
-export function triggerAnchors(comments: readonly BotComment[], extraLogins: readonly string[]): ReadonlyMap<string, ReadonlySet<string>> {
-  return new Map([...triggerAsks(comments, extraLogins)].map(([id, list]) => [id, new Set(list.map((ask) => ask.comment.anchor))]));
+export function triggerAnchors(comments: readonly BotComment[]): ReadonlyMap<string, ReadonlySet<string>> {
+  return new Map([...triggerAsks(comments)].map(([id, list]) => [id, new Set(list.map((ask) => ask.comment.anchor))]));
 }
 
 export interface AwaitedTrigger {
@@ -77,14 +76,14 @@ export interface AwaitedTrigger {
  * top-level comment (it has no socket channel), so these are the comments whose reactions are read again
  * (`trigger-reactions.ts`): often until `until`, then once more.
  */
-export function awaitingReaction(comments: readonly BotComment[], extraLogins: readonly string[]): readonly AwaitedTrigger[] {
+export function awaitingReaction(comments: readonly BotComment[]): readonly AwaitedTrigger[] {
   const out = new Map<string, AwaitedTrigger>();
   // One comment can ask several bots: it is read again for as long as the longest of their waits.
   const wait = (ask: Ask, ms: number): void => {
     const until = ask.at + ms;
     if ((out.get(ask.comment.anchor)?.until ?? Number.NEGATIVE_INFINITY) < until) out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until });
   };
-  for (const [id, list] of triggerAsks(comments, extraLogins)) {
+  for (const [id, list] of triggerAsks(comments)) {
     for (const ask of list) {
       if (geldRunBots(ask.comment.body).length > 0) {
         if (geldRunAnswer(ask.comment, id) === null) wait(ask, ACK_GRACE_MS);
@@ -122,9 +121,6 @@ export interface BotRequestInput {
   readonly checks: readonly RawCheckRun[];
   /** The verdicts as the page and the payload read them, before any request state is laid over them. */
   readonly bots: readonly BotVerdictRecord[];
-  readonly extraLogins: readonly string[];
-  /** The checks the reader named as bots' reviews (`reviewBotChecks`). */
-  readonly botChecks?: readonly CheckRule[];
   readonly now: number;
 }
 
@@ -165,7 +161,7 @@ function acknowledged(id: string, fallback: string, trigger: BotComment | null, 
   const spoke = input.comments.some((comment) => isBot(comment.author) && (timeOf(comment.createdAt) >= after || timeOf(comment.editedAt) >= after));
   if (spoke) return true;
   return input.checks.some((check) => {
-    if (botForCheck(check.name, input.botChecks)?.id !== id) return false;
+    if (botForCheck(check.name)?.id !== id) return false;
     if (check.status === 'queued' || check.status === 'in_progress') return true;
     return timeOf(check.startedAt) >= after || timeOf(check.completedAt) >= after;
   });
@@ -182,7 +178,7 @@ function acknowledged(id: string, fallback: string, trigger: BotComment | null, 
  * as the bot's words say.
  */
 export function botRequestStates(input: BotRequestInput): ReadonlyMap<string, BotRequestState> {
-  const asks = triggerAsks(input.comments, input.extraLogins);
+  const asks = triggerAsks(input.comments);
   const out = new Map<string, BotRequestState>();
   for (const id of new Set([...asks.keys(), ...input.clicks.keys()])) {
     const all = asks.get(id) ?? [];
