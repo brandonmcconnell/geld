@@ -188,6 +188,20 @@ describe('awaitingReaction', () => {
     }
   });
 
+  it('reads a comment asking several bots again for as long as the longest of their waits', () => {
+    useCustomBots([
+      { login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: [] } },
+      { login: 'second-look[bot]', checks: [], triggers: ['@second-look review'], reactions: { running: ['eyes'], done: [], failed: [] } },
+    ]);
+    try {
+      // My Reviewer took it and has not said how it went (a long wait), Second Look has not reacted at all (a short one).
+      const both: BotComment = { ...trigger(T0, '@my-reviewer review @second-look review', undefined, 'issuecomment-8'), reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }], reactedBy: ['my-reviewer[bot]'] };
+      expect(awaitingReaction([both], [])).toEqual([{ anchor: 'issuecomment-8', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
   it('waits on a custom bot that only says it took the request until the bot itself does, not a look-alike', () => {
     useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: [], failed: [] } }]);
     try {

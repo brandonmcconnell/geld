@@ -79,10 +79,15 @@ export interface AwaitedTrigger {
  */
 export function awaitingReaction(comments: readonly BotComment[], extraLogins: readonly string[]): readonly AwaitedTrigger[] {
   const out = new Map<string, AwaitedTrigger>();
+  // One comment can ask several bots: it is read again for as long as the longest of their waits.
+  const wait = (ask: Ask, ms: number): void => {
+    const until = ask.at + ms;
+    if ((out.get(ask.comment.anchor)?.until ?? Number.NEGATIVE_INFINITY) < until) out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until });
+  };
   for (const [id, list] of triggerAsks(comments, extraLogins)) {
     for (const ask of list) {
       if (geldRunBots(ask.comment.body).length > 0) {
-        if (geldRunAnswer(ask.comment, id) === null) out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + ACK_GRACE_MS });
+        if (geldRunAnswer(ask.comment, id) === null) wait(ask, ACK_GRACE_MS);
         continue;
       }
       const bot = botById(id);
@@ -97,12 +102,12 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
         const answer = reactionAnswer(ask.comment, bot);
         if (answer !== null && answer.said !== 'running') continue;
         const waiting = answer === null && bot?.acknowledges === 'reaction' ? ACK_GRACE_MS : STATUS_LINE_STALE_MS;
-        out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + waiting });
+        wait(ask, waiting);
         continue;
       }
       if (bot?.acknowledges !== 'reaction') continue;
       if (tookRequest(id, ask.login, ask.comment)) continue;
-      out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + ACK_GRACE_MS });
+      wait(ask, ACK_GRACE_MS);
     }
   }
   return [...out.values()];
