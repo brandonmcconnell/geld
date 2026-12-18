@@ -11442,7 +11442,7 @@ var require_dist = __commonJS({
 // ../../packages/core/src/repo-config.ts
 function reactionName(value) {
   const key = value.trim().replace(/^:|:$/g, "").toLowerCase();
-  return REACTION_NAMES[key] ?? null;
+  return Object.hasOwn(REACTION_NAMES, key) ? REACTION_NAMES[key] ?? null : null;
 }
 function checkReviewBots(issues, path, value, knownBots) {
   if (value === void 0) return;
@@ -33512,6 +33512,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
   const countedSummaries = /* @__PURE__ */ new Set();
   const lastWordBy = /* @__PURE__ */ new Map();
   const refusedAt = /* @__PURE__ */ new Map();
+  const reactionEnded = /* @__PURE__ */ new Set();
   const answeredBy = /* @__PURE__ */ new Map();
   const refusedRuns = /* @__PURE__ */ new Map();
   const afterAnswer = (record4) => {
@@ -33548,11 +33549,13 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
         if (viaWorkflow && (workflow === "failed" || workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS)) continue;
         const askedBot = botById(asked.id);
         const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
+        reactionEnded.delete(asked.id);
         const picked = askedBot?.reactions !== void 0 ? answered !== null : reactedBy(comment, asked.id);
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === "reaction" && !picked) continue;
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
         const acknowledged = viaWorkflow ? workflow === "queued" : askedBot?.acknowledges === "reaction" && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
+        if (answered?.said === "failed" || answered?.said === "done") reactionEnded.add(asked.id);
         if (answered?.said === "failed") {
           reported(asked.id, comment);
           if (!Number.isNaN(at)) refusedAt.set(asked.id, Math.max(at, refusedAt.get(asked.id) ?? Number.NEGATIVE_INFINITY));
@@ -33616,6 +33619,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
       continue;
     }
     if (isStatusLineComment(comment.body)) {
+      if (reactionEnded.has(id)) continue;
       if (botById(id)?.resolvesThreads !== true) setAside(id);
       const at = comment.createdAt === void 0 ? NaN : Date.parse(comment.createdAt);
       const triggered = commandReply(comment.body) === "started" || statusOnly.get(id)?.triggered === true;
@@ -33817,6 +33821,10 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
     const seen = threadRuns.get(id)?.unthreaded ?? unthreadedBy.get(id);
     if (record4.verdict !== "findings" || seen === void 0 || seen.count <= 0) continue;
     byId.set(id, { ...record4, unthreaded: { count: seen.count, sourceId: seen.anchor, digest: seen.digest } });
+  }
+  for (const id of reactionEnded) {
+    const record4 = byId.get(id);
+    if (record4 !== void 0 && record4.verdict !== "running" && record4.verdict !== "loading") byId.set(id, { ...record4, runJudged: true });
   }
   return [...byId.values()];
 }

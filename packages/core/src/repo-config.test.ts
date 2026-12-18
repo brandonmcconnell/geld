@@ -252,6 +252,9 @@ customBots:
     expect(result.ok && result.config.customBots[0]?.reactions).toEqual({ running: ['eyes'], done: ['thumbs up', 'hooray'], failed: ['confused'] });
     expect(['+1', 'thumbs_up', 'THUMBSUP', '\u{1F44D}', 'thumbs up'].map(reactionName)).toEqual(Array(5).fill('thumbs up'));
     expect(reactionName('sparkles')).toBeNull();
+    // Object's own names are no reaction.
+    expect(['constructor', 'toString', '__proto__', 'hasOwnProperty'].map(reactionName)).toEqual([null, null, null, null]);
+    expect(parseRepoConfig('customBots:\n  - login: a[bot]\n    reactions:\n      done: constructor\n').ok).toBe(false);
   });
 
   it('points at a reaction GitHub does not have, and at one given two meanings', () => {

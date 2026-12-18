@@ -1624,6 +1624,11 @@ export function verdictsFrom(
   /** When each bot last refused, posted or rewritten: a run its check still shows under way may be the one it gave up. */
   const refusedAt = new Map<string, number>();
   /**
+   * Bots whose latest request their own reaction answered done or failed (`reactionAnswer`): its run is over, so a
+   * "Starting" line of theirs before the next request is more of that run, not a new one, and the verdict is judged.
+   */
+  const reactionEnded = new Set<string>();
+  /**
    * Requests a bot answered with no review ("Review finished"): when it was asked, when the answer was last written, and
    * whether that time is its rewrite (the run's finish) or only its first posting. A check that ran for that request ends
    * with nothing new, so the run the request set aside stands over its conclusion.
@@ -1686,6 +1691,7 @@ export function verdictsFrom(
         const askedBot = botById(asked.id);
         // A bot whose reactions mean something (a repository's `customBots`) answers in them: read from what each was.
         const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
+        reactionEnded.delete(asked.id);
         const picked = askedBot?.reactions !== undefined ? answered !== null : reactedBy(comment, asked.id);
         // A bot that reacts when it takes a trigger, and has not after the grace: it never saw this one.
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === 'reaction' && !picked) continue;
@@ -1696,6 +1702,7 @@ export function verdictsFrom(
         // A request, even a retry, asks for a new run: it is when this run was asked for.
         const acknowledged = viaWorkflow ? workflow === 'queued' : askedBot?.acknowledges === 'reaction' && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });
+        if (answered?.said === 'failed' || answered?.said === 'done') reactionEnded.add(asked.id);
         if (answered?.said === 'failed') {
           // Its reaction says the run failed: answered as a refusal in words is, a review it made earlier still standing.
           reported(asked.id, comment);
@@ -1768,6 +1775,8 @@ export function verdictsFrom(
       continue;
     }
     if (isStatusLineComment(comment.body)) {
+      // The bot's own reaction already ended the run its request asked for: its "Starting" line is that run's.
+      if (reactionEnded.has(id)) continue;
       // A new run began: the threads so far belong to the run before it — and are what a refusal of this run
       // brings back, as with a request.
       if (botById(id)?.resolvesThreads !== true) setAside(id);
@@ -2087,6 +2096,12 @@ export function verdictsFrom(
     const seen = threadRuns.get(id)?.unthreaded ?? unthreadedBy.get(id);
     if (record.verdict !== 'findings' || seen === undefined || seen.count <= 0) continue;
     byId.set(id, { ...record, unthreaded: { count: seen.count, sourceId: seen.anchor, digest: seen.digest } });
+  }
+  // A run its bot's reaction ended is judged, whatever record stands for it (an earlier review a failure left standing,
+  // one rebuilt from threads): a saved "running" gives way to it (`withLiveRuns`).
+  for (const id of reactionEnded) {
+    const record = byId.get(id);
+    if (record !== undefined && record.verdict !== 'running' && record.verdict !== 'loading') byId.set(id, { ...record, runJudged: true });
   }
 
   return [...byId.values()];

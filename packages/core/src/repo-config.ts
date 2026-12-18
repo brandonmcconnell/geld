@@ -81,7 +81,8 @@ const REACTION_NAMES: Readonly<Record<string, string>> = {
 /** A reaction as GitHub's tooltips name it, from any spelling a config may use (`+1`, `thumbs_up`, the emoji), else null. */
 export function reactionName(value: string): string | null {
   const key = value.trim().replace(/^:|:$/g, '').toLowerCase();
-  return REACTION_NAMES[key] ?? null;
+  // Own keys only: `constructor` and the rest of Object's are no reaction.
+  return Object.hasOwn(REACTION_NAMES, key) ? (REACTION_NAMES[key] ?? null) : null;
 }
 
 const REACTION_KINDS = ['running', 'done', 'failed'] as const;

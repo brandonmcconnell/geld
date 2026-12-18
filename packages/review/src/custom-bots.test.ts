@@ -123,6 +123,19 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([], [earlier, ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2, sourceId: 'issuecomment-1' });
   });
 
+  it('keeps a run its reaction ended over the bot’s own "Starting" line, and marks it judged', () => {
+    useCustomBots([REACTING]);
+    const starting: BotComment = { author: 'my-reviewer[bot]', body: 'Starting review.', anchor: 'issuecomment-12', createdAt: at(0) };
+    const ended = verdictsFrom([], [earlier, ask(['eyes', 'thumbs up']), starting], HEAD, [], T0)[0];
+    expect(ended).toMatchObject({ verdict: 'clean', runJudged: true });
+    // A failure that leaves the earlier review standing is judged too, so a saved "running" gives way to it.
+    expect(verdictsFrom([], [earlier, ask(['confused']), starting], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2, runJudged: true });
+    // A new request starts the next run: its "Starting" line is that run's.
+    const again: BotComment = { ...ask([], 1), anchor: 'issuecomment-13' };
+    const next: BotComment = { ...starting, anchor: 'issuecomment-14', createdAt: at(2) };
+    expect(verdictsFrom([], [earlier, ask(['thumbs up']), again, next], HEAD, [], T0 + 3 * 60_000)[0]).toMatchObject({ verdict: 'running' });
+  });
+
   it('leaves reactions alone for a bot that names none', () => {
     useCustomBots([MY_REVIEWER]);
     expect(verdictsFrom([], [ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
