@@ -219,7 +219,7 @@ export async function run(env: Record<string, string | undefined> = process.env,
   // Deterministic pass first: the same items the extension's crawler would build.
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });
   // The `/geld run` replies' rows follow the bots' verdicts, which no model changes.
-  for (const edit of refreshedRunStatuses(loaded.comments, draft.bots, self)) {
+  for (const edit of refreshedRunStatuses(loaded, draft.bots, self)) {
     try {
       await upsertIssueComment(client, event.owner, event.repo, event.number, edit.id, edit.body);
       console.log(`Updated the /geld run status comment ${edit.id}.`);

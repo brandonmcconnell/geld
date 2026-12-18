@@ -33747,12 +33747,13 @@ function decodeEntities(text) {
   return text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 function runStatusFromMarkdown(body) {
-  const match = /<span title='geld-run:([^']*)'><\/span>/.exec(body);
-  return match?.[1] === void 0 ? null : parseRunStatus(decodeEntities(match[1]));
+  const matches = [...body.matchAll(/<span title='geld-run:([^']*)'><\/span>/g)];
+  const last = matches[matches.length - 1]?.[1];
+  return last === void 0 ? null : parseRunStatus(decodeEntities(last));
 }
 function cell(text) {
   const line = text.replace(/\s+/g, " ").trim();
-  return (line.length > 200 ? `${line.slice(0, 199)}\u2026` : line).replace(/\|/g, "\\|");
+  return (line.length > 200 ? `${line.slice(0, 199)}\u2026` : line).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\|/g, "\\|");
 }
 function renderRunStatus(status) {
   const rows = status.rows.map((row) => `| ${cell(botTitle(row.bot, row.bot))} | ${cell(row.detail === void 0 ? ROW_WORDS[row.state] : `${ROW_WORDS[row.state]} \xB7 ${row.detail}`)} |`);
@@ -33787,11 +33788,19 @@ function rowFromVerdict(bot, record4) {
       return { bot, state: "unknown" };
   }
 }
-function updateRunStatus(status, bots, askedSince) {
+function nextRow(bot, record4, evidence) {
+  const refusal = evidence.refused?.get(bot);
+  if (refusal !== void 0) return { bot, state: "skipped", detail: refusal };
+  if (record4 === void 0) return null;
+  const settled = record4.verdict !== "running" && record4.verdict !== "loading";
+  if (settled && evidence.ofThisRun?.(record4) === false) return null;
+  return rowFromVerdict(bot, record4);
+}
+function updateRunStatus(status, bots, askedSince, evidence = {}) {
   const rows = status.rows.map((row) => {
     if (!OPEN_STATES.has(row.state) || askedSince.has(row.bot)) return row;
-    const record4 = bots.find((entry2) => entry2.id === row.bot);
-    return record4 === void 0 ? row : rowFromVerdict(row.bot, record4) ?? row;
+    const next = nextRow(row.bot, bots.find((entry2) => entry2.id === row.bot), evidence);
+    return next === null || next.state === row.state && next.detail === row.detail ? row : next;
   });
   return rows.every((row, index) => row === status.rows[index]) ? status : { ...status, rows };
 }
@@ -35938,22 +35947,58 @@ async function trackerStates(client, references) {
 
 // src/run-status.ts
 var WORKFLOW_LOGIN = "github-actions[bot]";
-function refreshedRunStatuses(comments, bots, self) {
+function momentsOf(pr) {
+  const moments = /* @__PURE__ */ new Map();
+  for (const comment of pr.comments) {
+    const times = [comment.createdAt, comment.editedAt].flatMap((at) => at === void 0 ? [] : [Date.parse(at)]).filter((at) => !Number.isNaN(at));
+    if (times.length > 0) moments.set(`issuecomment-${comment.databaseId}`, Math.max(...times));
+  }
+  for (const review of pr.reviews) {
+    const at = review.submittedAt === null ? Number.NaN : Date.parse(review.submittedAt);
+    if (!Number.isNaN(at)) moments.set(`pullrequestreview-${review.databaseId}`, at);
+  }
+  for (const thread of pr.threads) {
+    for (const comment of thread.comments) {
+      const at = Date.parse(comment.createdAt);
+      if (!Number.isNaN(at)) moments.set(`discussion_r${comment.databaseId}`, at);
+    }
+  }
+  return moments;
+}
+function refusalsSince(pr, since) {
+  const latest = /* @__PURE__ */ new Map();
+  const words = [
+    ...pr.comments.map((comment) => ({ author: comment.author, body: comment.body, at: Date.parse(comment.editedAt ?? comment.createdAt) })),
+    ...pr.reviews.map((review) => ({ author: review.author, body: review.body, at: review.submittedAt === null ? Number.NaN : Date.parse(review.submittedAt) }))
+  ];
+  for (const word of words) {
+    const bot = resolveBotId(word.author);
+    if (bot === null || Number.isNaN(word.at) || !(word.at > since) || word.body.trim() === "") continue;
+    if ((latest.get(bot)?.at ?? Number.NEGATIVE_INFINITY) <= word.at) latest.set(bot, { at: word.at, reason: refusalReason(word.body) });
+  }
+  return new Map([...latest].flatMap(([bot, word]) => word.reason === null ? [] : [[bot, word.reason]]));
+}
+function refreshedRunStatuses(pr, bots, self) {
   const editors = /* @__PURE__ */ new Set([WORKFLOW_LOGIN, ...self === null ? [] : [self.toLowerCase()]]);
+  const moments = momentsOf(pr);
   const edits = [];
-  for (const comment of comments) {
+  for (const comment of pr.comments) {
     if (!editors.has(comment.author.toLowerCase())) continue;
     const status = runStatusFromMarkdown(comment.body);
     if (status === null) continue;
-    const command = comments.find((entry2) => entry2.databaseId === status.command);
+    const command = pr.comments.find((entry2) => entry2.databaseId === status.command);
     const askedAt = command === void 0 ? Number.NaN : Date.parse(command.createdAt);
+    if (Number.isNaN(askedAt)) continue;
     const askedSince = /* @__PURE__ */ new Set();
-    for (const later of comments) {
-      if (Number.isNaN(askedAt) || later.databaseId === status.command || !(Date.parse(later.createdAt) > askedAt)) continue;
-      if (!isTriggerComment(later.body)) continue;
+    for (const later of pr.comments) {
+      if (later.databaseId === status.command || !(Date.parse(later.createdAt) > askedAt) || !isTriggerComment(later.body)) continue;
       for (const asked of botsTriggeredBy(later.body)) askedSince.add(asked.id);
     }
-    const next = updateRunStatus(status, bots, askedSince);
+    const ofThisRun = (record4) => {
+      if (record4.runJudged === true || record4.sourceId === void 0 || record4.sourceId === `issuecomment-${status.command}`) return true;
+      return (moments.get(record4.sourceId) ?? Number.NEGATIVE_INFINITY) >= askedAt;
+    };
+    const next = updateRunStatus(status, bots, askedSince, { ofThisRun, refused: refusalsSince(pr, askedAt) });
     if (next !== status) edits.push({ id: comment.databaseId, body: renderRunStatus(next) });
   }
   return edits;
@@ -36122,7 +36167,7 @@ ${loaded.headBranch ?? ""}`, { provider: "github", host: "github.com", owner: ev
   const generatedAt = (/* @__PURE__ */ new Date()).toISOString();
   const common = { extraBotLogins: extras.logins, botChecks: extras.checks, previous, previousBody: existing?.body ?? "", maxItems, suggestedFixes };
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });
-  for (const edit of refreshedRunStatuses(loaded.comments, draft.bots, self)) {
+  for (const edit of refreshedRunStatuses(loaded, draft.bots, self)) {
     try {
       await upsertIssueComment(client, event.owner, event.repo, event.number, edit.id, edit.body);
       console.log(`Updated the /geld run status comment ${edit.id}.`);

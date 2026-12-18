@@ -85,16 +85,17 @@ function decodeEntities(text: string): string {
   return text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-/** The status from a comment's markdown, as the API gives it, or null. */
+/** The status from a comment's markdown, as the API gives it, or null: the last carrier, the one the comment ends with. */
 export function runStatusFromMarkdown(body: string): RunStatus | null {
-  const match = /<span title='geld-run:([^']*)'><\/span>/.exec(body);
-  return match?.[1] === undefined ? null : parseRunStatus(decodeEntities(match[1]));
+  const matches = [...body.matchAll(/<span title='geld-run:([^']*)'><\/span>/g)];
+  const last = matches[matches.length - 1]?.[1];
+  return last === undefined ? null : parseRunStatus(decodeEntities(last));
 }
 
-/** A table cell's text: one line, no pipes to end the cell early, short. */
+/** A table cell's text: one line, short, no pipe to end the cell early and no markup (a bot's error text is not ours to render). */
 function cell(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
-  return (line.length > 200 ? `${line.slice(0, 199)}…` : line).replace(/\|/g, '\\|');
+  return (line.length > 200 ? `${line.slice(0, 199)}…` : line).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '\\|');
 }
 
 /** The comment's markdown: who asked and where, one row per bot, and the machine copy. */
@@ -135,15 +136,36 @@ function rowFromVerdict(bot: string, record: BotVerdictRecord): RunStatusRow | n
   }
 }
 
+/** What else decides a row: whether a verdict is the requested run's, and refusals the bots posted since the command. */
+export interface RunStatusEvidence {
+  /**
+   * Whether a settled verdict says how the requested run went, rather than standing for an earlier one: a bot that
+   * refuses a run keeps its last real review as its verdict (`verdictsFrom`), which is not this run's.
+   */
+  readonly ofThisRun?: (record: BotVerdictRecord) => boolean;
+  /** Bots that refused since the command, with their reason: that is how the requested run went. */
+  readonly refused?: ReadonlyMap<string, string>;
+}
+
+/** An open row's next reading: the bot's refusal since the command, else its verdict when that is the requested run's. */
+function nextRow(bot: string, record: BotVerdictRecord | undefined, evidence: RunStatusEvidence): RunStatusRow | null {
+  const refusal = evidence.refused?.get(bot);
+  if (refusal !== undefined) return { bot, state: 'skipped', detail: refusal };
+  if (record === undefined) return null;
+  const settled = record.verdict !== 'running' && record.verdict !== 'loading';
+  if (settled && evidence.ofThisRun?.(record) === false) return null;
+  return rowFromVerdict(bot, record);
+}
+
 /**
  * The status with the bots' verdicts laid over the rows still open (started or running): once a row says how the
  * run went it stands, and a bot asked again since (`askedSince`) is that later request's, so its row stands too.
  */
-export function updateRunStatus(status: RunStatus, bots: readonly BotVerdictRecord[], askedSince: ReadonlySet<string>): RunStatus {
+export function updateRunStatus(status: RunStatus, bots: readonly BotVerdictRecord[], askedSince: ReadonlySet<string>, evidence: RunStatusEvidence = {}): RunStatus {
   const rows = status.rows.map((row) => {
     if (!OPEN_STATES.has(row.state) || askedSince.has(row.bot)) return row;
-    const record = bots.find((entry) => entry.id === row.bot);
-    return record === undefined ? row : (rowFromVerdict(row.bot, record) ?? row);
+    const next = nextRow(row.bot, bots.find((entry) => entry.id === row.bot), evidence);
+    return next === null || (next.state === row.state && next.detail === row.detail) ? row : next;
   });
   return rows.every((row, index) => row === status.rows[index]) ? status : { ...status, rows };
 }

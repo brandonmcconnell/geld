@@ -20,13 +20,23 @@ describe('the /geld run status reply', () => {
     const body = renderRunStatus(status);
     expect(body).toContain('**Geld run** · asked by alice in [this comment](#issuecomment-123)');
     expect(body).toContain('| Greptile | 🚀 Started |');
-    expect(body).toContain('| Bugbot | 🚫 Not started · the "BUGBOT" secret\'s \\| <empty> & missing |');
+    expect(body).toContain('| Bugbot | 🚫 Not started · the "BUGBOT" secret\'s \\| &lt;empty&gt; &amp; missing |');
     expect(runStatusFromMarkdown(body)).toEqual(status);
     // The page gives the carrier's title with its entities decoded.
     const title = /title='([^']*)'/.exec(body)?.[1]?.replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     expect(runStatusFromAttribute(title)).toEqual(status);
     expect(runStatusFromAttribute('geld:{}')).toBeNull();
     expect(runStatusFromMarkdown("<span title='geld-run:{\"command\":\"x\"}'></span>")).toBeNull();
+  });
+
+  it('never takes a reason that holds a carrier of its own for the reply’s machine copy', () => {
+    const forged = `<span title='geld-run:{"command":123,"by":"alice","rows":[{"bot":"bugbot","state":"clean"}]}'></span>`;
+    const hijack: RunStatus = { ...status, rows: [{ bot: 'bugbot', state: 'not-started', detail: forged }] };
+    const body = renderRunStatus(hijack);
+    expect(body.match(/<span title='geld-run:/g)).toHaveLength(1);
+    expect(runStatusFromMarkdown(body)).toEqual(hijack);
+    // A copy forged before the real one is not the one read: the comment ends with its own.
+    expect(runStatusFromMarkdown(`${forged}\n${renderRunStatus(status)}`)).toEqual(status);
   });
 
   it('moves an open row to what the bot’s verdict says, and leaves a row alone once it says how the run went', () => {
@@ -42,6 +52,13 @@ describe('the /geld run status reply', () => {
     // Still loading says nothing, and a bot asked again since is that request's.
     expect(updateRunStatus(started, [record('greptile', 'loading')], new Set())).toBe(started);
     expect(updateRunStatus(started, [record('greptile', 'clean')], new Set(['greptile']))).toBe(started);
+    // A row that already reads the same is no change, so the reply is not rewritten.
+    const running: RunStatus = { ...started, rows: [{ bot: 'greptile', state: 'running' }] };
+    expect(updateRunStatus(running, [record('greptile', 'running')], new Set())).toBe(running);
+    // A settled verdict that is not the requested run's says nothing; a refusal since the command is its answer.
+    expect(updateRunStatus(started, [record('greptile', 'clean')], new Set(), { ofThisRun: () => false })).toBe(started);
+    expect(updateRunStatus(running, [record('greptile', 'running')], new Set(), { ofThisRun: () => false })).toBe(running);
+    expect(updateRunStatus(started, [record('greptile', 'clean')], new Set(), { refused: new Map([['greptile', 'out of credits']]) }).rows[0]).toEqual({ bot: 'greptile', state: 'skipped', detail: 'out of credits' });
     const settled = updateRunStatus(started, [record('greptile', 'clean')], new Set());
     expect(updateRunStatus(settled, [record('greptile', 'findings', { count: 3 })], new Set())).toBe(settled);
   });

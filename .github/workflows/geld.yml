@@ -159,7 +159,7 @@ jobs:
             // packages/review/src/run-status.ts (one reaction answers for the whole command, so it cannot say which).
             const names = { greptile: 'Greptile', bugbot: 'Bugbot', devin: 'Devin' };
             const line = (text) => { const one = String(text).replace(/\s+/g, ' ').trim(); return one.length > 200 ? `${one.slice(0, 199)}…` : one; };
-            const cell = (text) => line(text).replace(/\|/g, '\\|');
+            const cell = (text) => line(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '\\|');
             const rows = results.map((result, index) => result.status === 'fulfilled'
               ? { bot: bots[index], state: 'started' }
               : { bot: bots[index], state: 'not-started', detail: line(result.reason.message) });
