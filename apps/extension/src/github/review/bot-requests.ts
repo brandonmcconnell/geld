@@ -48,7 +48,7 @@ function triggerAsks(comments: readonly BotComment[], extraLogins: readonly stri
     const at = timeOf(comment.createdAt);
     if (Number.isNaN(at)) continue;
     for (const { id, login } of botsTriggeredBy(comment.body, extraLogins)) {
-      if (loginsOf(id, login).has(loginKey(comment.author))) continue;
+      if (speaksAs(id, login)(comment.author)) continue;
       const list = asks.get(id) ?? [];
       list.push({ at, comment, login });
       asks.set(id, list);
@@ -86,7 +86,6 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
         continue;
       }
       const bot = botById(id);
-      const logins = loginsOf(id, ask.login);
       const answers = bot?.reactions;
       if (answers !== undefined && answers.done.length + answers.failed.length > 0) {
         // A bot that says in a reaction how its run ended (a repository's `customBots`): its latest request is read
@@ -102,7 +101,7 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
         continue;
       }
       if (bot?.acknowledges !== 'reaction') continue;
-      if ((ask.comment.reactedBy ?? []).some((login) => logins.has(loginKey(login)))) continue;
+      if (tookRequest(id, ask.login, ask.comment)) continue;
       out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + ACK_GRACE_MS });
     }
   }
@@ -125,9 +124,25 @@ function loginKey(login: string): string {
   return login.toLowerCase().replace(/\[bot\]$/, '');
 }
 
-function loginsOf(id: string, fallback: string): ReadonlySet<string> {
-  const logins = botById(id)?.logins ?? [id.startsWith('custom:') ? id.slice('custom:'.length) : fallback];
-  return new Set([...logins, fallback].map(loginKey));
+/**
+ * Whether a login is the bot `id`'s. A registry bot's is matched with or without `[bot]`, as GitHub writes it in
+ * different places; a repository's own bot exactly, since a person named after it would otherwise speak for it.
+ */
+function speaksAs(id: string, fallback: string): (login: string) => boolean {
+  const known = botById(id)?.logins;
+  if (id.startsWith('custom:')) {
+    const exact = new Set((known ?? [id.slice('custom:'.length)]).map((login) => login.toLowerCase()));
+    return (login) => exact.has(login.toLowerCase());
+  }
+  const loose = new Set([...(known ?? [fallback]), fallback].map(loginKey));
+  return (login) => loose.has(loginKey(login));
+}
+
+/** Whether the bot reacted to its trigger comment: with one of the reactions it names when it names them (`reactionAnswer`). */
+function tookRequest(id: string, fallback: string, trigger: BotComment): boolean {
+  const bot = botById(id);
+  if (bot?.reactions !== undefined) return reactionAnswer(trigger, bot) !== null;
+  return (trigger.reactedBy ?? []).some(speaksAs(id, fallback));
 }
 
 function timeOf(value: string | undefined): number {
@@ -135,10 +150,11 @@ function timeOf(value: string | undefined): number {
 }
 
 /** Whether the bot showed any sign of taking the request made at `since`: a reaction on it, a word of its own, or its check. */
-function acknowledged(id: string, logins: ReadonlySet<string>, trigger: BotComment | null, since: number, input: BotRequestInput): boolean {
-  if (trigger !== null && (trigger.reactedBy ?? []).some((login) => logins.has(loginKey(login)))) return true;
+function acknowledged(id: string, fallback: string, trigger: BotComment | null, since: number, input: BotRequestInput): boolean {
+  if (trigger !== null && tookRequest(id, fallback, trigger)) return true;
   const after = since - CLOCK_SLACK_MS;
-  const spoke = input.comments.some((comment) => logins.has(loginKey(comment.author)) && (timeOf(comment.createdAt) >= after || timeOf(comment.editedAt) >= after));
+  const isBot = speaksAs(id, fallback);
+  const spoke = input.comments.some((comment) => isBot(comment.author) && (timeOf(comment.createdAt) >= after || timeOf(comment.editedAt) >= after));
   if (spoke) return true;
   return input.checks.some((check) => {
     if (botForCheck(check.name, input.botChecks)?.id !== id) return false;
@@ -178,13 +194,13 @@ export function botRequestStates(input: BotRequestInput): ReadonlyMap<string, Bo
       continue;
     }
     const record = input.bots.find((bot) => bot.id === id);
-    const logins = loginsOf(id, posted?.login ?? record?.login ?? id);
+    const fallback = posted?.login ?? record?.login ?? id;
     const since = posted?.at ?? click?.at ?? input.now;
     // A `/geld run` command is answered by the Geld workflow, not the bot: its 🚀 is the run taken, its 👎 no run.
     // The bot's own sign still wins: without the workflow's status reply one 👎 covers every bot the command named.
     const viaWorkflow = posted !== null && geldRunBots(posted.comment.body).length > 0;
     const workflow = viaWorkflow && posted !== null ? geldRunAnswer(posted.comment, id) : null;
-    if (workflow === 'queued' || acknowledged(id, logins, posted?.comment ?? null, since, input)) continue;
+    if (workflow === 'queued' || acknowledged(id, fallback, posted?.comment ?? null, since, input)) continue;
     const start = click?.at ?? since;
     // The workflow's job has to start before it can answer, which takes longer than a bot's reaction.
     const bot = botById(id);
