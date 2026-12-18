@@ -2206,7 +2206,7 @@ export function botByTrigger(body: string): ReviewBot | null {
   for (const raw of body.split(/\r?\n/)) {
     const line = plainTrigger(raw);
     if (line === '') continue;
-    const bot = allReviewBots().find((candidate) => candidate.triggers.some((trigger) => trigger.toLowerCase() === line));
+    const bot = allReviewBots().find((candidate) => candidate.triggers.some((trigger) => plainTrigger(trigger) === line));
     if (bot !== null && bot !== undefined) return bot;
   }
   return null;
@@ -2236,7 +2236,8 @@ export function isTriggerComment(body: string, extraLogins: readonly string[] = 
 }
 
 function knownTriggers(extraLogins: readonly string[]): readonly string[] {
-  const list = allReviewBots().flatMap((bot) => bot.triggers.map((trigger) => trigger.toLowerCase()));
+  // As the comment is read (`plainTrigger`), so a declared trigger spaced or cased oddly still matches it.
+  const list = allReviewBots().flatMap((bot) => bot.triggers.map(plainTrigger));
   for (const login of extraLogins) list.push(`@${login.replace(/\[bot\]$/i, '').toLowerCase()}`);
   return [...new Set(list)].sort((a, b) => b.length - a.length);
 }

@@ -186,6 +186,9 @@ export function botRequestStates(input: BotRequestInput): ReadonlyMap<string, Bo
       out.set(id, { kind: 'starting', until: start + window });
       continue;
     }
+    // A repository's own bot with no reaction for taking a request has no early sign to give: it may say nothing until
+    // its run is over, so the request stays running (aged by `verdictsFrom` to no word) rather than reading "No response".
+    if (id.startsWith('custom:') && bot?.acknowledges !== 'reaction') continue;
     if (unsettled) out.set(id, { kind: 'unanswered', reason: 'silent' });
   }
   return out;

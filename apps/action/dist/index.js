@@ -33788,7 +33788,7 @@ function isTriggerComment(body, extraLogins = []) {
   return isTriggerSequence(body, extraLogins);
 }
 function knownTriggers(extraLogins) {
-  const list2 = allReviewBots().flatMap((bot) => bot.triggers.map((trigger) => trigger.toLowerCase()));
+  const list2 = allReviewBots().flatMap((bot) => bot.triggers.map(plainTrigger));
   for (const login of extraLogins) list2.push(`@${login.replace(/\[bot\]$/i, "").toLowerCase()}`);
   return [...new Set(list2)].sort((a, b) => b.length - a.length);
 }

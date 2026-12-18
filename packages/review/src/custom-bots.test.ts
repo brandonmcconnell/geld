@@ -1,7 +1,7 @@
 import type { CustomBotSpec } from '@geld/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BotComment, RawCheckRun } from './bots';
-import { allReviewBots, botById, botByLogin, botForCheck, botsTriggeredBy, botTitle, customBotCheckRules, isTriggerComment, rerunTriggerFor, REVIEW_BOTS, useCustomBots, verdictsFrom } from './bots';
+import { allReviewBots, botById, botByLogin, botByTrigger, botForCheck, botsTriggeredBy, botTitle, customBotCheckRules, isTriggerComment, rerunTriggerFor, REVIEW_BOTS, useCustomBots, verdictsFrom } from './bots';
 
 const HEAD = 'aaa';
 const T0 = Date.parse('2026-12-17T09:00:00Z');
@@ -55,6 +55,15 @@ describe('a repository’s custom bots', () => {
     expect(verdictsFrom([], [{ author: 'octocat', body: long, anchor: 'issuecomment-3', createdAt: at(-1) }], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
     // A guess at the generic shape keeps its cap.
     expect(isTriggerComment(`@someone review ${'x'.repeat(60)}`)).toBe(false);
+  });
+
+  it('read a declared trigger spaced or cased oddly wherever triggers are read, alone or beside another bot’s', () => {
+    useCustomBots([{ ...MY_REVIEWER, triggers: ['/Internal-Review  security'] }]);
+    expect(botByTrigger('/internal-review security')?.id).toBe('custom:my-reviewer[bot]');
+    const both = '@greptileai /internal-review security';
+    expect(isTriggerComment(both)).toBe(true);
+    expect(botsTriggeredBy(both).map((bot) => bot.id)).toEqual(['greptile', 'custom:my-reviewer[bot]']);
+    expect(verdictsFrom([], [{ author: 'octocat', body: both, anchor: 'issuecomment-5', createdAt: at(-1) }], HEAD, [], T0).find((bot) => bot.id === 'custom:my-reviewer[bot]')).toMatchObject({ verdict: 'running' });
   });
 
   it('read a declared trigger written with odd spacing or case as asking that bot', () => {
