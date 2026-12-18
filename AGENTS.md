@@ -2637,6 +2637,9 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   For that last reason a trigger must be a command to the bot it starts (`checkTriggerShapes`): `@<its handle>` or a `/command` first, no other mention, at most 100 characters, since workflows acting on comments read one with the commenter's authority.
   A declared bot may be a plain account with no `[bot]` and no label: `authorOf` counts a registered login a bot's, and the crawl is read again when the set changes (`useCustomBots` answers whether it did, `resetCrawlCache`).
   A declared trigger is read as a request whatever its length (`isSingleTrigger` checks declared triggers before its 60-character cap, which is for the generic `@handle verb` guess).
+  Every check that reads triggers reads a declared one through `plainTrigger`, as the comment is read (`isSingleTrigger`, `botsTriggeredBy`, `botByTrigger`, `knownTriggers`), so one spaced or cased oddly asks its bot wherever it stands.
+  Triggers and checks are both optional: a bot with no trigger is read from its comments and checks but never offered by Request a review or Rerun.
+  A custom bot with no way to say it took a request is never told "No response" (`botRequestStates`): it may post nothing until its run is over, so the request reads running until `verdictsFrom` ages it to no word.
   The Action reads the organisation's file from the first of `ORG_CONFIG_PATHS` that exists, as the extension does.
   The reader's `reviewBots` and `reviewBotChecks` stay, now the second place: their settings text points to `customBots`.
   Every key and valid value is documented on geld.sh/repo-config (`apps/site/app/repo-config/page.tsx`, rendered from `@geld/core` and `@geld/review/bots`, so the site depends on the review package too).
