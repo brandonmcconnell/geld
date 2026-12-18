@@ -33752,7 +33752,8 @@ function botsTriggeredBy(body, extraLogins = []) {
   const text = ` ${plainTrigger(body)} `;
   const out = [];
   for (const bot of allReviewBots()) {
-    if (bot.triggers.some((trigger) => text.includes(` ${trigger.toLowerCase()} `) || text.includes(` ${trigger.toLowerCase()}.`) || text.includes(` ${trigger.toLowerCase()}!`))) {
+    const triggers = bot.triggers.map(plainTrigger);
+    if (triggers.some((trigger) => text.includes(` ${trigger} `) || text.includes(` ${trigger}.`) || text.includes(` ${trigger}!`))) {
       out.push({ id: bot.id, login: bot.logins[0] ?? bot.id });
     }
   }

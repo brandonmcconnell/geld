@@ -2113,7 +2113,9 @@ export function botsTriggeredBy(body: string, extraLogins: readonly string[] = [
   const text = ` ${plainTrigger(body)} `;
   const out: { readonly id: string; readonly login: string }[] = [];
   for (const bot of allReviewBots()) {
-    if (bot.triggers.some((trigger) => text.includes(` ${trigger.toLowerCase()} `) || text.includes(` ${trigger.toLowerCase()}.`) || text.includes(` ${trigger.toLowerCase()}!`))) {
+    // Read as `isSingleTrigger` reads them, or a declared trigger with a doubled space folds as a request that asks no one.
+    const triggers = bot.triggers.map(plainTrigger);
+    if (triggers.some((trigger) => text.includes(` ${trigger} `) || text.includes(` ${trigger}.`) || text.includes(` ${trigger}!`))) {
       out.push({ id: bot.id, login: bot.logins[0] ?? bot.id });
     }
   }
