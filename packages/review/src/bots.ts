@@ -1716,12 +1716,15 @@ export function verdictsFrom(
           if (!reviewed) byId.set(asked.id, { id: asked.id, login: asked.login, verdict: 'failed', reviewedSha: headSha, ...(existing?.checkName === undefined ? {} : { checkName: existing.checkName }), sourceId: comment.anchor });
         } else if (answered?.said === 'done') {
           // Its reaction says the run is over: what it posts after says how it went, and with nothing posted it found nothing.
+          // A summary it rewrote since the request is posted after in that sense, though it was created before (and read so).
           reported(asked.id, comment);
           statusOnly.delete(asked.id);
           forgetAsked(asked.id);
           if (askedBot?.resolvesThreads !== true) threadRuns.delete(asked.id);
           const existing = byId.get(asked.id);
-          byId.set(asked.id, { id: asked.id, login: asked.login, verdict: 'clean', reviewedSha: headSha, ...(existing?.checkName === undefined ? {} : { checkName: existing.checkName }), sourceId: comment.anchor });
+          const rewritten = existing?.sourceId === undefined ? undefined : editedAtOf.get(existing.sourceId);
+          const reportedSince = (existing?.verdict === 'findings' || existing?.verdict === 'clean') && rewritten !== undefined && !Number.isNaN(at) && rewritten > at;
+          if (!reportedSince) byId.set(asked.id, { id: asked.id, login: asked.login, verdict: 'clean', reviewedSha: headSha, ...(existing?.checkName === undefined ? {} : { checkName: existing.checkName }), sourceId: comment.anchor });
         }
       }
       continue;
@@ -1776,12 +1779,15 @@ export function verdictsFrom(
       continue;
     }
     if (isStatusLineComment(comment.body)) {
-      // The bot's own reaction already ended the run its request asked for: its "Starting" line is that run's.
-      if (reactionEnded.has(id)) continue;
+      const at = comment.createdAt === undefined ? NaN : Date.parse(comment.createdAt);
+      // The bot's own reaction already ended the run its request asked for: a "Starting" line as it took the request
+      // (within the grace it has to) is that run's. A later one is a run it began on its own, after a push say.
+      const ended = reactionEnded.get(id);
+      if (ended !== undefined && ended.askedAt !== null && !Number.isNaN(at) && at >= ended.askedAt && at <= ended.askedAt + ACK_GRACE_MS) continue;
+      reactionEnded.delete(id);
       // A new run began: the threads so far belong to the run before it — and are what a refusal of this run
       // brings back, as with a request.
       if (botById(id)?.resolvesThreads !== true) setAside(id);
-      const at = comment.createdAt === undefined ? NaN : Date.parse(comment.createdAt);
       // "Review triggered" marks the run, whatever status line follows it before the bot reports.
       const triggered = commandReply(comment.body) === 'started' || statusOnly.get(id)?.triggered === true;
       // When the run was first asked for (the request, or this line when there was none) places a skipped check by it.

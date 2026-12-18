@@ -150,6 +150,20 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([later], [earlier, ask(['confused'], -1)], HEAD, [], T0 + 30 * 60_000)[0]).toMatchObject({ verdict: 'clean', runJudged: true });
   });
 
+  it('keeps a summary the bot rewrote after the request over its done reaction', () => {
+    useCustomBots([REACTING]);
+    const rewritten: BotComment = { ...earlier, body: 'Found 1 issue in this change.', editedAt: at(0) };
+    expect(verdictsFrom([], [rewritten, ask(['thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 1, sourceId: 'issuecomment-1' });
+    // Rewritten before the request, it is the run before: done says this one found nothing.
+    expect(verdictsFrom([], [{ ...rewritten, editedAt: at(-5) }, ask(['thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'clean', sourceId: 'issuecomment-10' });
+  });
+
+  it('reads a "Starting" line well after the ended request as a run the bot began on its own', () => {
+    useCustomBots([REACTING]);
+    const starting: BotComment = { author: 'my-reviewer[bot]', body: 'Starting review.', anchor: 'issuecomment-15', createdAt: at(-5) };
+    expect(verdictsFrom([], [earlier, ask(['thumbs up'], -30), starting], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+  });
+
   it('leaves reactions alone for a bot that names none', () => {
     useCustomBots([MY_REVIEWER]);
     expect(verdictsFrom([], [ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });

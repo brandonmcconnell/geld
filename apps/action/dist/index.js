@@ -33570,7 +33570,9 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
           forgetAsked(asked.id);
           if (askedBot?.resolvesThreads !== true) threadRuns.delete(asked.id);
           const existing2 = byId.get(asked.id);
-          byId.set(asked.id, { id: asked.id, login: asked.login, verdict: "clean", reviewedSha: headSha, ...existing2?.checkName === void 0 ? {} : { checkName: existing2.checkName }, sourceId: comment.anchor });
+          const rewritten = existing2?.sourceId === void 0 ? void 0 : editedAtOf.get(existing2.sourceId);
+          const reportedSince = (existing2?.verdict === "findings" || existing2?.verdict === "clean") && rewritten !== void 0 && !Number.isNaN(at) && rewritten > at;
+          if (!reportedSince) byId.set(asked.id, { id: asked.id, login: asked.login, verdict: "clean", reviewedSha: headSha, ...existing2?.checkName === void 0 ? {} : { checkName: existing2.checkName }, sourceId: comment.anchor });
         }
       }
       continue;
@@ -33619,9 +33621,11 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
       continue;
     }
     if (isStatusLineComment(comment.body)) {
-      if (reactionEnded.has(id)) continue;
-      if (botById(id)?.resolvesThreads !== true) setAside(id);
       const at = comment.createdAt === void 0 ? NaN : Date.parse(comment.createdAt);
+      const ended = reactionEnded.get(id);
+      if (ended !== void 0 && ended.askedAt !== null && !Number.isNaN(at) && at >= ended.askedAt && at <= ended.askedAt + ACK_GRACE_MS) continue;
+      reactionEnded.delete(id);
+      if (botById(id)?.resolvesThreads !== true) setAside(id);
       const triggered = commandReply(comment.body) === "started" || statusOnly.get(id)?.triggered === true;
       const pending = statusOnly.get(id);
       statusOnly.set(id, { login: comment.author, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: true, acknowledged: false, triggered, askedAt: pending === void 0 ? Number.isNaN(at) ? null : at : pending.askedAt ?? pending.at });
