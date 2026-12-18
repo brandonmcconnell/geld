@@ -38,7 +38,7 @@ import { catchUpAfterPost } from './timeline-catchup';
 import { descriptionBody } from './description';
 import type { CommentMention } from './crawler';
 import { byMentionTime } from './references';
-import { crawlConversation } from './crawler';
+import { crawlConversation, resetCrawlCache } from './crawler';
 import type { Deployment, DeploymentEntry } from './deployments';
 import { deploymentEntries, deploymentOf, deploymentsOfPreview, environmentLabel, pinnedToBuild, previewLinks } from './deployments';
 import { threadFragmentOf } from './thread-fragment';
@@ -3584,7 +3584,8 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   reviewPass += 1;
   if (paths !== undefined) diffPaths = paths;
   if (bots !== undefined) repoBots = bots;
-  useCustomBots(repoBots.customBots);
+  // Whose comment is a bot's depends on the set (`authorOf`), so the crawl reads every comment again when it changes.
+  if (useCustomBots(repoBots.customBots)) resetCrawlCache();
   const page = describePage(new URL(window.location.href));
   forgetViewFocusElsewhere();
   if (page.kind !== 'pull-conversation' || !settings.enabled || !settings.prOverview) {

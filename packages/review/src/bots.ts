@@ -365,11 +365,12 @@ export function customBotId(login: string): string {
 
 /**
  * Register the repository's custom bots, replacing the last set: only those of a config the reader allowed, since a
- * declared trigger folds a matching comment out of the digest and a declared check speaks for the bot.
+ * declared trigger folds a matching comment out of the digest and a declared check speaks for the bot. True when the
+ * set changed, so a reader of comments can read them again (whose comment is a bot's depends on it).
  */
-export function useCustomBots(specs: readonly CustomBotSpec[]): void {
+export function useCustomBots(specs: readonly CustomBotSpec[]): boolean {
   const key = JSON.stringify(specs);
-  if (key === customKey) return;
+  if (key === customKey) return false;
   customKey = key;
   // A registry bot named here is the registry's (its checks still join the rules below, as a reader's line would).
   customBots = specs.flatMap((spec): ReviewBot[] => {
@@ -379,6 +380,7 @@ export function useCustomBots(specs: readonly CustomBotSpec[]): void {
   customLogins = new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
   customRules = specs.flatMap((spec) => spec.checks.map((check) => ({ label: spec.login, check })));
+  return true;
 }
 
 /** The registry and the repository's custom bots. */
@@ -2254,10 +2256,12 @@ function isTriggerSequence(body: string, extraLogins: readonly string[]): boolea
 
 function isSingleTrigger(body: string, extraLogins: readonly string[]): boolean {
   const text = plainTrigger(body).replace(/[.!]+$/, '');
-  if (text === '' || text.length > 60) return false;
+  if (text === '') return false;
+  // A declared trigger is the bot's whatever its length (a repository's may run to 100 characters); the cap is for guesses.
   for (const bot of allReviewBots()) {
-    if (bot.triggers.some((trigger) => trigger.toLowerCase() === text)) return true;
+    if (bot.triggers.some((trigger) => plainTrigger(trigger).replace(/[.!]+$/, '') === text)) return true;
   }
+  if (text.length > 60) return false;
   for (const login of extraLogins) {
     const handle = `@${login.replace(/\[bot\]$/i, '').toLowerCase()}`;
     if (text === handle || text.startsWith(`${handle} `)) return GENERIC_TRIGGER.test(text);

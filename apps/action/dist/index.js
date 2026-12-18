@@ -32780,7 +32780,7 @@ function customBotId(login) {
 }
 function useCustomBots(specs) {
   const key = JSON.stringify(specs);
-  if (key === customKey) return;
+  if (key === customKey) return false;
   customKey = key;
   customBots = specs.flatMap((spec) => {
     if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
@@ -32789,6 +32789,7 @@ function useCustomBots(specs) {
   customLogins = /* @__PURE__ */ new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
   customRules = specs.flatMap((spec) => spec.checks.map((check2) => ({ label: spec.login, check: check2 })));
+  return true;
 }
 function allReviewBots() {
   return customBots.length === 0 ? REVIEW_BOTS : [...REVIEW_BOTS, ...customBots];
@@ -33806,10 +33807,11 @@ function isTriggerSequence(body, extraLogins) {
 }
 function isSingleTrigger(body, extraLogins) {
   const text = plainTrigger(body).replace(/[.!]+$/, "");
-  if (text === "" || text.length > 60) return false;
+  if (text === "") return false;
   for (const bot of allReviewBots()) {
-    if (bot.triggers.some((trigger) => trigger.toLowerCase() === text)) return true;
+    if (bot.triggers.some((trigger) => plainTrigger(trigger).replace(/[.!]+$/, "") === text)) return true;
   }
+  if (text.length > 60) return false;
   for (const login of extraLogins) {
     const handle2 = `@${login.replace(/\[bot\]$/i, "").toLowerCase()}`;
     if (text === handle2 || text.startsWith(`${handle2} `)) return GENERIC_TRIGGER.test(text);
@@ -36038,15 +36040,22 @@ function shouldSkipSelfEdit(event) {
 }
 async function repositoryConfigs(client, owner, repo) {
   const { createApiTransport: createApiTransport2 } = await Promise.resolve().then(() => (init_src2(), src_exports2));
-  const { parseRepoConfig: parseRepoConfig2 } = await Promise.resolve().then(() => (init_src(), src_exports));
+  const { ORG_CONFIG_PATHS: ORG_CONFIG_PATHS2, ORG_CONFIG_REPO: ORG_CONFIG_REPO2, REPO_CONFIG_PATH: REPO_CONFIG_PATH2, parseRepoConfig: parseRepoConfig2 } = await Promise.resolve().then(() => (init_src(), src_exports));
   const api2 = createApiTransport2({ baseUrl: "https://api.github.com/", source: { get: async () => ({ status: "ok", token: client.token, refreshed: false }) }, fetch: client.fetch });
-  const configs = [];
-  const sources = [[".github", "geld.yml"], [repo, ".github/geld.yml"]];
-  for (const [name, path] of sources) {
-    if (!name) continue;
+  const read = async (name, path) => {
     const result = await api2.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`, { text: true, accept: "application/vnd.github.raw+json" });
-    if (!result.ok || typeof result.value !== "string") continue;
-    const parsed = parseRepoConfig2(result.value);
+    return result.ok && typeof result.value === "string" ? result.value : null;
+  };
+  let org = null;
+  for (const path of ORG_CONFIG_PATHS2) {
+    org = await read(ORG_CONFIG_REPO2, path);
+    if (org !== null) break;
+  }
+  const own2 = repo === "" ? null : await read(repo, REPO_CONFIG_PATH2);
+  const configs = [];
+  for (const text of [org, own2]) {
+    if (text === null) continue;
+    const parsed = parseRepoConfig2(text);
     if (parsed.ok) configs.push(parsed.config);
   }
   return configs;

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { GeldPrMeta } from '@geld/review';
 import { useCustomBots } from '@geld/review';
 import { NO_REPO_BOTS, requestableBots } from './panel-model';
+import { authorOf } from './crawler';
 
 const META: GeldPrMeta = {
   v: 1,
@@ -29,5 +30,16 @@ describe('a repository’s custom bots in Request a review', () => {
     const spec = { login: 'quiet[bot]', checks: ['Quiet review'], triggers: [] };
     useCustomBots([spec]);
     expect(requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec] }).some((bot) => bot.id === 'custom:quiet[bot]')).toBe(false);
+  });
+});
+
+describe('a repository’s custom bot on a plain account', () => {
+  it('is a bot’s author, though GitHub marks it as a person', () => {
+    document.body.innerHTML = '<div id="c"><a class="author" href="/my-ci-user">my-ci-user</a></div>';
+    const root = document.getElementById('c');
+    if (root === null) throw new Error('fixture missing');
+    expect(authorOf(root)).toEqual({ login: 'my-ci-user', bot: false });
+    useCustomBots([{ login: 'my-ci-user', checks: [], triggers: [] }]);
+    expect(authorOf(root)).toEqual({ login: 'my-ci-user', bot: true });
   });
 });

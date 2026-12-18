@@ -587,15 +587,23 @@ export function shouldSkipSelfEdit(event: ActionEvent): boolean {
  */
 export async function repositoryConfigs(client: GithubClient, owner: string, repo: string): Promise<readonly import('@geld/core').RepoConfig[]> {
   const { createApiTransport } = await import('@geld/github');
-  const { parseRepoConfig } = await import('@geld/core');
+  const { ORG_CONFIG_PATHS, ORG_CONFIG_REPO, REPO_CONFIG_PATH, parseRepoConfig } = await import('@geld/core');
   const api = createApiTransport({ baseUrl: 'https://api.github.com/', source: { get: async () => ({ status: 'ok', token: client.token, refreshed: false }) }, fetch: client.fetch });
-  const configs: import('@geld/core').RepoConfig[] = [];
-  const sources: readonly (readonly [string, string])[] = [['.github', 'geld.yml'], [repo, '.github/geld.yml']];
-  for (const [name, path] of sources) {
-    if (!name) continue;
+  const read = async (name: string, path: string): Promise<string | null> => {
     const result = await api.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`, { text: true, accept: 'application/vnd.github.raw+json' });
-    if (!result.ok || typeof result.value !== 'string') continue;
-    const parsed = parseRepoConfig(result.value);
+    return result.ok && typeof result.value === 'string' ? result.value : null;
+  };
+  // The organisation's file is the first of its paths that exists, as the extension reads it.
+  let org: string | null = null;
+  for (const path of ORG_CONFIG_PATHS) {
+    org = await read(ORG_CONFIG_REPO, path);
+    if (org !== null) break;
+  }
+  const own = repo === '' ? null : await read(repo, REPO_CONFIG_PATH);
+  const configs: import('@geld/core').RepoConfig[] = [];
+  for (const text of [org, own]) {
+    if (text === null) continue;
+    const parsed = parseRepoConfig(text);
     if (parsed.ok) configs.push(parsed.config);
   }
   return configs;

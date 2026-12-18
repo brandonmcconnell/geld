@@ -48,6 +48,15 @@ describe('a repository’s custom bots', () => {
     expect(isTriggerComment(ask.body)).toBe(false);
   });
 
+  it('read a declared trigger of any length the config allows as a request', () => {
+    const long = '@my-reviewer please review this pull request for security issues and style';
+    useCustomBots([{ ...MY_REVIEWER, triggers: [long] }]);
+    expect(isTriggerComment(long)).toBe(true);
+    expect(verdictsFrom([], [{ author: 'octocat', body: long, anchor: 'issuecomment-3', createdAt: at(-1) }], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+    // A guess at the generic shape keeps its cap.
+    expect(isTriggerComment(`@someone review ${'x'.repeat(60)}`)).toBe(false);
+  });
+
   it('leave a registry bot to the registry, its checks joining the rules', () => {
     useCustomBots([{ login: 'coderabbitai[bot]', checks: ['Enterprise review'], triggers: ['@coderabbitai please'] }]);
     expect(botById('custom:coderabbitai[bot]')).toBeNull();

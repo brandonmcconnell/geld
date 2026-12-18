@@ -2635,6 +2635,9 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   A registry login named there stays the registry's bot, its checks joining the rules.
   The extension registers declared bots only once the reader allows the repository's config under `repoConfigs`, as with its other declarations: a declared trigger folds a matching comment out of the digest (`isTriggerComment`), a declared check speaks for the bot, and Request a review and Rerun post the trigger as the reader (Greptile's security review).
   For that last reason a trigger must be a command to the bot it starts (`checkTriggerShapes`): `@<its handle>` or a `/command` first, no other mention, at most 100 characters, since workflows acting on comments read one with the commenter's authority.
+  A declared bot may be a plain account with no `[bot]` and no label: `authorOf` counts a registered login a bot's, and the crawl is read again when the set changes (`useCustomBots` answers whether it did, `resetCrawlCache`).
+  A declared trigger is read as a request whatever its length (`isSingleTrigger` checks declared triggers before its 60-character cap, which is for the generic `@handle verb` guess).
+  The Action reads the organisation's file from the first of `ORG_CONFIG_PATHS` that exists, as the extension does.
   The reader's `reviewBots` and `reviewBotChecks` stay, now the second place: their settings text points to `customBots`.
   Every key and valid value is documented on geld.sh/repo-config (`apps/site/app/repo-config/page.tsx`, rendered from `@geld/core` and `@geld/review/bots`, so the site depends on the review package too).
 - **Popup and options styling mirrors the site**, not GitHub: `src/ui/base.css` declares the same oklch tokens as `apps/site/app/globals.css` with `light-dark()`, bundles Geist/Geist Mono variable fonts (`src/ui/fonts/`, OFL), keeps everything square except buttons and the account control (`corner-shape: bevel square` on TL/BR;
