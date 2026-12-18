@@ -1355,6 +1355,9 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   Custom syntaxes (`parseTestSyntax`) are a name (`scenario`), `suite:` / `hook:` before a name, or a `/regex/` with a `(?<title>…)` group, read before the built-ins;
   `testSyntaxProblem` validates them on both settings surfaces.
   `ui/test-folds.ts` reads the rendered rows: the React view's code cells name both line numbers (`data-diff-line-key` `b:10-l:10-r:10`) and their half (`data-diff-side`) but anchor a context line by its new number on both halves, so keys are made from those numbers there (a context cell is both lines unified, its own half's line split), while the classic view's number-cell `id`s say the side;
+  **Since Dec 2026 GitHub's Files changed view draws its lines with CSS-module classes and data attributes** (geld#759): the code in `[data-diff-text-inner]` inside `code[data-diff-type="addition"|"deletion"|…]`, the marker in `[data-diff-text-marker]`, and a line the other side lacks named `null` in its key (`b:1-l:null-r:1` for an added line).
+  Read by the old classes alone (`.diff-text-inner`, `[data-code-marker]`) and a key with a number on both sides, no line was read and no test folded;
+  both shapes are read now, the classic view's included.
   hunk rows carry a line anchor in the React view and are skipped.
   A folded test is one full-width row of Geld's own (`tr.geld-test-row`, a cell spanning the table, unshaded) before the first row that folds away with it: the line it starts on, on its declaration's side (its new number for a test that stands, its old one for a removed test;
   a single number, the range "274–286" was tried and dropped), the title, and at the right only `+N −M` (a changed line counts as one of each) and a muted chevron;
@@ -2785,6 +2788,7 @@ Run it with `pnpm --filter @geld/site dev` (or `pnpm dev:site`);
 ## Diff syntax highlighting
 
 `src/github/diff-syntax.ts` colors shell in visible `.github/workflows/*.yml` and `.yaml` multiline `run` blocks on classic and React diffs.
+It reads the React view's lines by GitHub's classes or, since Dec 2026, by its data attributes (`code[data-diff-type] > [data-diff-text-inner]`), each line's number from its `data-diff-line-key` (`null` on the side it lacks, a split row's half reading only its own side), since the new number cells carry no class of GitHub's to find them by.
 It uses highlight.js grammars, GitHub's syntax theme tokens and CSS Custom Highlights over `StaticRange`s, leaving GitHub's nodes intact.
 For JavaScript and TypeScript it colors plain diff files only while GitHub supplies no native syntax spans, with each side and contiguous run of lines tokenized independently.
 If GitHub sends syntax spans but its global stylesheet fails to load, zero-specificity rules supply their theme colors until GitHub's styles take over.

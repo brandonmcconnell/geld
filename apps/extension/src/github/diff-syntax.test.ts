@@ -6,7 +6,8 @@ import { applyDiffSyntax, removeDiffSyntax } from './diff-syntax';
 type Row = readonly [number, number, string, ('context' | 'addition' | 'deletion')?];
 const registry = new Map<string, Set<AbstractRange>>();
 
-function fixture(rows: readonly Row[], view: 'legacy' | 'react' = 'legacy', path = '.github/workflows/release.yml', native = true): DiffEntry {
+/** `modern`: GitHub's Files changed view since Dec 2026 (geld#759), CSS-module classes and data attributes only. */
+function fixture(rows: readonly Row[], view: 'legacy' | 'react' | 'modern' = 'legacy', path = '.github/workflows/release.yml', native = true): DiffEntry {
   const root = document.createElement('div');
   const table = document.createElement('table');
   root.append(table);
@@ -14,7 +15,8 @@ function fixture(rows: readonly Row[], view: 'legacy' | 'react' = 'legacy', path
     const row = table.insertRow();
     for (const [side, number] of [['L', old], ['R', next]] as const) {
       const cell = row.insertCell();
-      cell.className = view === 'legacy' ? 'blob-num' : 'diff-line-number';
+      cell.className = view === 'legacy' ? 'blob-num' : view === 'react' ? 'diff-line-number' : 'newDiffLineNumber__zAip2k';
+      if (view === 'modern') cell.setAttribute('data-diff-cell', 'line-number');
       if (view === 'legacy') {
         cell.id = `diff-file${side}${number}`;
         cell.setAttribute('data-line-number', String(number));
@@ -25,12 +27,19 @@ function fixture(rows: readonly Row[], view: 'legacy' | 'react' = 'legacy', path
     if (view === 'legacy') {
       cell.className = `blob-code blob-code-${kind}`;
       cell.innerHTML = '<span class="blob-code-inner" data-code-marker=" "></span>';
-    } else {
+    } else if (view === 'react') {
       cell.className = 'diff-text-cell';
       cell.setAttribute('data-line-anchor', `diff-file${kind === 'deletion' ? 'L' : 'R'}${next || old}`);
       cell.innerHTML = `<code class="diff-text syntax-highlighted-line ${kind}"><span class="diff-text-marker">+</span><div class="diff-text-inner"></div></code>`;
+    } else {
+      cell.className = 'diffTextCell__iDACzF';
+      cell.setAttribute('data-diff-cell', 'text');
+      cell.setAttribute('data-diff-line-key', `b:${table.rows.length}-l:${old === 0 ? 'null' : old}-r:${next === 0 ? 'null' : next}`);
+      cell.setAttribute('data-line-anchor', `diff-file${kind === 'deletion' ? 'L' : 'R'}${next || old}`);
+      cell.setAttribute('data-diff-side', kind === 'deletion' ? 'left' : 'right');
+      cell.innerHTML = `<code class="diffText__zi7oZU" data-diff-type="${kind}"><span class="diffTextMarker__-vA2jp" data-diff-text-marker="true">+</span><div class="diffTextInner__YYVuoH" data-diff-text-inner="true"></div></code>`;
     }
-    const source = cell.querySelector('.blob-code-inner, .diff-text-inner');
+    const source = cell.querySelector('.blob-code-inner, .diff-text-inner, [data-diff-text-inner]');
     if (source === null) throw new Error('Missing code cell');
     if (native) {
       const span = document.createElement('span');
@@ -66,7 +75,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-for (const view of ['legacy', 'react'] as const) {
+for (const view of ['legacy', 'react', 'modern'] as const) {
   describe(view, () => {
     it('colors workflow shell while preserving native nodes, source text and diff markers', () => {
       const entry = fixture([
