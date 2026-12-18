@@ -163,6 +163,9 @@ describe('awaitingReaction', () => {
       expect(awaitingReaction([older, taken], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
       const done: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer[bot]', emoji: 'thumbs up' }] };
       expect(awaitingReaction([older, done], [])).toEqual([]);
+      // A look-alike account's "done" does not end the wait for the bot's own.
+      const lookalike: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([older, lookalike], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
     } finally {
       useCustomBots([]);
     }

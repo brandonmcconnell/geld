@@ -2104,12 +2104,17 @@ export const UNKNOWN_SHA = '0'.repeat(40);
 export const REPORT_GRACE_MS = 90 * 1000;
 
 /** Whether the bot `id` is among a comment's reactors (any of its logins, with or without `[bot]`). */
-/** What a bot's own reactions on a trigger comment say (`ReviewBot.reactions`): failed over done over running. */
-function reactionAnswer(comment: BotComment, bot: ReviewBot | null): { readonly said: keyof CustomBotReactions; readonly emoji: string } | null {
+/**
+ * What a bot's own reactions on a trigger comment say (`ReviewBot.reactions`): failed over done over running. The
+ * reactor must be the bot's login exactly: with `[bot]` dropped a person named `my-reviewer` would speak for
+ * `my-reviewer[bot]`, and a reaction here decides the run's verdict. The page and the Action both name an App's
+ * reactions with its `[bot]`.
+ */
+export function reactionAnswer(comment: Pick<BotComment, 'reactions'>, bot: ReviewBot | null): { readonly said: keyof CustomBotReactions; readonly emoji: string } | null {
   const reactions = bot?.reactions;
   if (bot === null || reactions === undefined) return null;
-  const logins = new Set(bot.logins.map((login) => login.toLowerCase().replace(/\[bot\]$/, '')));
-  const own = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase().replace(/\[bot\]$/, '')));
+  const logins = new Set(bot.logins.map((login) => login.toLowerCase()));
+  const own = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase()));
   const kinds: readonly (keyof CustomBotReactions)[] = ['failed', 'done', 'running'];
   for (const said of kinds) {
     const hit = own.find((reaction) => reactions[said].includes(reaction.emoji.toLowerCase()));

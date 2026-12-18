@@ -1,6 +1,6 @@
 import type { CheckRule } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
-import { ACK_GRACE_MS, STATUS_LINE_STALE_MS, botById, botForCheck, botsTriggeredBy, geldRunAnswer, geldRunBots, isTriggerComment } from '@geld/review';
+import { ACK_GRACE_MS, STATUS_LINE_STALE_MS, botById, reactionAnswer, botForCheck, botsTriggeredBy, geldRunAnswer, geldRunBots, isTriggerComment } from '@geld/review';
 
 /** A bot that answers a trigger with a reaction does so within seconds (Greptile's 👀 in about 5 s): past this it most likely never saw the request. */
 export const REQUEST_ACK_MS = 20_000;
@@ -93,9 +93,11 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
         // again until it does, as long as a silent run would read running, or, when it never reacted at all, until
         // its grace to acknowledge ends.
         if (ask !== list[list.length - 1]) continue;
-        const said = (ask.comment.reactions ?? []).filter((reaction) => logins.has(loginKey(reaction.login))).map((reaction) => reaction.emoji.toLowerCase());
-        if (said.some((emoji) => answers.done.includes(emoji) || answers.failed.includes(emoji))) continue;
-        const waiting = said.length === 0 && bot?.acknowledges === 'reaction' ? ACK_GRACE_MS : STATUS_LINE_STALE_MS;
+        // Read as the verdict reads them (`reactionAnswer`, the bot's login exactly), so a look-alike's reaction
+        // does not end the wait for the bot's own.
+        const answer = reactionAnswer(ask.comment, bot);
+        if (answer !== null && answer.said !== 'running') continue;
+        const waiting = answer === null && bot?.acknowledges === 'reaction' ? ACK_GRACE_MS : STATUS_LINE_STALE_MS;
         out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + waiting });
         continue;
       }

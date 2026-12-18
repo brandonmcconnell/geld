@@ -101,6 +101,10 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([], [earlier, ask([], -10)], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2 });
     // A person's reaction is not the bot's.
     expect(verdictsFrom([], [earlier, { ...ask([], -10), reactions: [{ login: 'octocat', emoji: 'eyes' }] }], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings' });
+    // Nor is that of an account with the bot's name and no `[bot]`: its "done" would hide the findings before it.
+    const lookalike: BotComment = { ...ask([]), reactions: [{ login: 'my-reviewer', emoji: 'thumbs up' }] };
+    expect(verdictsFrom([], [earlier, lookalike], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
+    expect(verdictsFrom([], [earlier, { ...lookalike, createdAt: at(-10) }], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2 });
   });
 
   it('reads done as a run that found nothing, unless the bot posts what it found', () => {

@@ -33825,8 +33825,8 @@ var REPORT_GRACE_MS = 90 * 1e3;
 function reactionAnswer(comment, bot) {
   const reactions = bot?.reactions;
   if (bot === null || reactions === void 0) return null;
-  const logins = new Set(bot.logins.map((login) => login.toLowerCase().replace(/\[bot\]$/, "")));
-  const own2 = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase().replace(/\[bot\]$/, "")));
+  const logins = new Set(bot.logins.map((login) => login.toLowerCase()));
+  const own2 = (comment.reactions ?? []).filter((reaction) => logins.has(reaction.login.toLowerCase()));
   const kinds = ["failed", "done", "running"];
   for (const said of kinds) {
     const hit = own2.find((reaction) => reactions[said].includes(reaction.emoji.toLowerCase()));
