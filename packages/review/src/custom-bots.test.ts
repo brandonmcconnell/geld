@@ -145,6 +145,9 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([ran('success')], [earlier, ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'findings', count: 2, sourceId: 'issuecomment-1', runJudged: true });
     // A done run whose check failed says more than "clean".
     expect(verdictsFrom([ran('failure')], [earlier, ask(['thumbs up'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'failed', runJudged: true });
+    // A check begun well after the request is a newer run (CI after a push): an old failure does not outlast its pass.
+    const later = check({ status: 'completed', conclusion: 'success', startedAt: at(20), completedAt: at(25) });
+    expect(verdictsFrom([later], [earlier, ask(['confused'], -1)], HEAD, [], T0 + 30 * 60_000)[0]).toMatchObject({ verdict: 'clean', runJudged: true });
   });
 
   it('leaves reactions alone for a bot that names none', () => {

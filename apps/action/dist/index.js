@@ -33774,7 +33774,7 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
       continue;
     }
     const ended = reactionEnded.get(bot.id);
-    if (ended !== void 0 && (ended.askedAt === null || started >= ended.askedAt)) {
+    if (ended !== void 0 && ended.askedAt !== null && started >= ended.askedAt && started <= ended.askedAt + ACK_GRACE_MS) {
       const said = checkVerdict.get(bot.id);
       if (ended.said === "failed" || said === void 0 || said === "clean" || said === "running") {
         byId.set(bot.id, { ...existing, runJudged: true });

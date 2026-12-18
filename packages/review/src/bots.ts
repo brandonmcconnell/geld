@@ -2025,11 +2025,11 @@ export function verdictsFrom(
       byId.set(bot.id, { ...existing, runJudged: true });
       continue;
     }
-    // The check of a run the bot's own reaction ended: no report is awaited, the reaction was the end. A failed run keeps
-    // what its reaction left (an earlier review standing), and a done one takes the check's word only when it says more
-    // than "clean" (findings, a failure).
+    // The check of a run the bot's own reaction ended, begun as the bot took the request (within the grace it has to): no
+    // report is awaited, the reaction was the end. A failed run keeps what its reaction left (an earlier review standing),
+    // and a done one takes the check's word only when it says more than "clean". A check begun later is a newer run.
     const ended = reactionEnded.get(bot.id);
-    if (ended !== undefined && (ended.askedAt === null || started >= ended.askedAt)) {
+    if (ended !== undefined && ended.askedAt !== null && started >= ended.askedAt && started <= ended.askedAt + ACK_GRACE_MS) {
       const said = checkVerdict.get(bot.id);
       if (ended.said === 'failed' || said === undefined || said === 'clean' || said === 'running') {
         byId.set(bot.id, { ...existing, runJudged: true });
