@@ -74,11 +74,6 @@ export interface ReviewBot {
    * whatever run posted it, so neither a new run, nor a summary, nor a reply sets the open threads aside.
    */
   readonly resolvesThreads?: true;
-  /**
-   * A bot a repository declares (`customBots`) whose config the reader has not allowed: its triggers are read on the
-   * page (a person asking it starts a run) but never offered, since posting one is a comment in the reader's name.
-   */
-  readonly offered?: false;
 }
 
 /** A bot that acknowledges triggers with a reaction has this long to do so; past it an unreacted trigger is not a run. */
@@ -369,19 +364,17 @@ export function customBotId(login: string): string {
 }
 
 /**
- * Register the repository's custom bots, replacing the last set. `offered: false` when the reader has not allowed the
- * repository's config: the bots are still read on the page, but their triggers are not offered (see `ReviewBot.offered`).
+ * Register the repository's custom bots, replacing the last set: only those of a config the reader allowed, since a
+ * declared trigger folds a matching comment out of the digest and a declared check speaks for the bot.
  */
-export function useCustomBots(specs: readonly CustomBotSpec[], options: { readonly offered?: boolean } = {}): void {
-  const offered = options.offered !== false;
-  const key = JSON.stringify([specs, offered]);
+export function useCustomBots(specs: readonly CustomBotSpec[]): void {
+  const key = JSON.stringify(specs);
   if (key === customKey) return;
   customKey = key;
   // A registry bot named here is the registry's (its checks still join the rules below, as a reader's line would).
   customBots = specs.flatMap((spec): ReviewBot[] => {
     if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
-    const bot: ReviewBot = { id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ''), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] };
-    return [offered ? bot : { ...bot, offered: false }];
+    return [{ id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ''), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] }];
   });
   customLogins = new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
@@ -2137,7 +2130,7 @@ export function botAppAvatar(bot: ReviewBot, size = 64): string | null {
 
 export function rerunTriggerFor(botId: string): string | null {
   const bot = botById(botId);
-  return bot === null || bot.offered === false ? null : (bot.triggers[0] ?? null);
+  return bot?.triggers[0] ?? null;
 }
 
 /**

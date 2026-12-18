@@ -299,9 +299,10 @@ export default function RepoConfigPage() {
           <p>
             Review bots of your own that Geld does not know, such as a private or internal reviewer. Each one gets a pill in{' '}
             <strong>Review bots</strong> for every reviewer: <em>running</em> while its check runs, even before it posts anything, then what it found.
-            Geld reads a declared bot as soon as it reads the file. Request a review and Rerun offer the bot&apos;s trigger once a reviewer allows the
-            repository&apos;s config, since running a bot posts a comment in that reviewer&apos;s name. An organisation&apos;s bots apply to all its
-            repositories, and a repository&apos;s entry for the same login replaces its organisation&apos;s. The Geld Action reads them too.
+            They apply once a reviewer allows the repository&apos;s config, as the rest of the file does: a declared trigger folds a matching
+            comment into the digest, a declared check speaks for the bot, and Request a review and Rerun post the trigger in the reviewer&apos;s
+            name. An organisation&apos;s bots apply to all its repositories, and a repository&apos;s entry for the same login replaces its
+            organisation&apos;s. The Geld Action reads them too.
           </p>
         </Prose>
         <KeyTable
@@ -324,7 +325,11 @@ export default function RepoConfigPage() {
             ],
             [
               <Code key="triggers">triggers</Code>,
-              <>Optional. The comment that asks it to run, or a list of them. Request a review and Rerun post the first.</>,
+              <>
+                Optional. The comment that asks it to run, or a list of them. Request a review and Rerun post the first. Each must start with the
+                bot&apos;s handle (<code className="code-chip">@my-reviewer</code>) or a <code className="code-chip">/command</code>, mention no one
+                else and stay under 100 characters, since it is posted as the reviewer who runs it.
+              </>,
             ],
           ]}
         />

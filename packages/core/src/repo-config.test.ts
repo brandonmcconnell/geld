@@ -211,6 +211,23 @@ customBots:
     expect(parseRepoConfig('customBots: my-bot[bot]').ok).toBe(false);
   });
 
+  it('takes only triggers that are a command to the bot itself, since Run posts them as the reader', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - login: my-reviewer[bot]
+    triggers:
+      - "@my-reviewer review"
+      - /my-review now
+      - rebase
+      - "@my-reviewer review and @merge-bot merge"
+      - "/deploy @ops"
+      - "@my-reviewer ${'x'.repeat(100)}"
+`);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.path)).toEqual(['customBots[0].triggers[2]', 'customBots[0].triggers[3]', 'customBots[0].triggers[4]', 'customBots[0].triggers[5]']);
+  });
+
   it('merges the organisation’s bots with the repository’s, the repository’s entry winning by login', () => {
     const org = parseRepoConfig('customBots:\n  - login: shared[bot]\n    checks: Org check\n  - login: org-only[bot]\n');
     const repo = parseRepoConfig('customBots:\n  - login: Shared[bot]\n    checks: Repo check\n');

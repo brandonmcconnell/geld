@@ -18,18 +18,16 @@ const META: GeldPrMeta = {
 afterEach(() => useCustomBots([]));
 
 describe('a repository’s custom bots in Request a review', () => {
-  it('lists a declared bot with its trigger once the reader allows the repository’s config, and not before', () => {
+  it('lists a declared bot with its trigger, as the repository declared it', () => {
     const spec = { login: 'my-reviewer[bot]', name: 'My Reviewer', checks: [], triggers: ['@my-reviewer review'] };
-    useCustomBots([spec], { offered: true });
-    const offered = requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec], customOffered: true });
+    useCustomBots([spec]);
+    const offered = requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec] });
     expect(offered.find((bot) => bot.id === 'custom:my-reviewer[bot]')).toMatchObject({ label: 'My Reviewer', trigger: '@my-reviewer review', presence: 'declared' });
-    useCustomBots([spec], { offered: false });
-    expect(requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec] }).some((bot) => bot.id === 'custom:my-reviewer[bot]')).toBe(false);
   });
 
   it('leaves out a declared bot with no trigger to post', () => {
     const spec = { login: 'quiet[bot]', checks: ['Quiet review'], triggers: [] };
     useCustomBots([spec]);
-    expect(requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec], customOffered: true }).some((bot) => bot.id === 'custom:quiet[bot]')).toBe(false);
+    expect(requestableBots(META, document, [], { ...NO_REPO_BOTS, customBots: [spec] }).some((bot) => bot.id === 'custom:quiet[bot]')).toBe(false);
   });
 });

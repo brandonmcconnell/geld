@@ -11497,6 +11497,22 @@ function checkCustomBots(issues, path, value) {
     if (entry2.name !== void 0 && (typeof entry2.name !== "string" || entry2.name.trim() === "")) issues.push({ path: `${at}.name`, message: `Expected a name to show, got ${describeValue(entry2.name)}.` });
     checkTextList(issues, `${at}.checks`, entry2.checks, "check name");
     checkTextList(issues, `${at}.triggers`, entry2.triggers, "trigger comment");
+    if (typeof entry2.login === "string") checkTriggerShapes(issues, `${at}.triggers`, entry2.triggers, entry2.login.trim().replace(/^@/, ""));
+  });
+}
+function checkTriggerShapes(issues, path, value, login) {
+  const entries = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  const handle = `@${login.replace(/\[bot\]$/i, "").toLowerCase()}`;
+  entries.forEach((entry2, index) => {
+    if (typeof entry2 !== "string" || entry2.trim() === "" || /[\r\n]/.test(entry2)) return;
+    const at = typeof value === "string" ? path : `${path}[${index}]`;
+    const text = entry2.trim();
+    const lower = text.toLowerCase();
+    const named = lower === handle || lower.startsWith(`${handle} `) || /^\/[a-z0-9][\w-]*(?:\s|$)/i.test(text);
+    const rest = lower.startsWith(handle) ? lower.slice(handle.length) : lower;
+    if (!named) issues.push({ path: at, message: `"${text}" must start with the bot's handle (${handle}) or a /command.` });
+    else if (/(^|\s)@[\w-]/.test(rest)) issues.push({ path: at, message: `"${text}" mentions someone besides the bot.` });
+    else if (text.length > MAX_TRIGGER_LENGTH) issues.push({ path: at, message: `A trigger comment is at most ${MAX_TRIGGER_LENGTH} characters.` });
   });
 }
 function collectRepoConfigIssues(value, catalog = BUNDLED_CATALOG, path = "$", knownBots = null) {
@@ -11686,7 +11702,7 @@ function describeRepoConfig(config2) {
   if (config2.review?.resolveOnFix === false) parts2.push("fixes leave threads open");
   return parts2.length === 0 ? "no changes" : parts2.join(", ");
 }
-var import_yaml, REPO_CONFIG_PATH, ORG_CONFIG_REPO, ORG_CONFIG_PATHS, EMPTY_REPO_CONFIG, ALLOWED_KEYS, BOT_ID, PERSONAL_KEYS, SCOPE_RESET;
+var import_yaml, REPO_CONFIG_PATH, ORG_CONFIG_REPO, ORG_CONFIG_PATHS, EMPTY_REPO_CONFIG, ALLOWED_KEYS, BOT_ID, PERSONAL_KEYS, MAX_TRIGGER_LENGTH, SCOPE_RESET;
 var init_repo_config = __esm({
   "../../packages/core/src/repo-config.ts"() {
     "use strict";
@@ -11739,6 +11755,7 @@ var init_repo_config = __esm({
       "attachmentLightbox",
       "relatedLinks"
     ];
+    MAX_TRIGGER_LENGTH = 100;
     SCOPE_RESET = "[*]";
   }
 });
@@ -32761,15 +32778,13 @@ var customKey = "";
 function customBotId(login) {
   return `custom:${login.toLowerCase()}`;
 }
-function useCustomBots(specs, options = {}) {
-  const offered = options.offered !== false;
-  const key = JSON.stringify([specs, offered]);
+function useCustomBots(specs) {
+  const key = JSON.stringify(specs);
   if (key === customKey) return;
   customKey = key;
   customBots = specs.flatMap((spec) => {
     if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
-    const bot = { id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ""), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] };
-    return [offered ? bot : { ...bot, offered: false }];
+    return [{ id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ""), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] }];
   });
   customLogins = /* @__PURE__ */ new Map();
   for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);

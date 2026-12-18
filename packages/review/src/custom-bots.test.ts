@@ -38,14 +38,14 @@ describe('a repository’s custom bots', () => {
     expect(botForCheck('Internal code review')?.id).toBe('custom:my-reviewer[bot]');
   });
 
-  it('read a person’s trigger as a request, whether or not it may be offered', () => {
+  it('read a person’s trigger as a request', () => {
     const ask: BotComment = { author: 'octocat', body: '@my-reviewer review', anchor: 'issuecomment-2', createdAt: at(-1) };
-    useCustomBots([MY_REVIEWER], { offered: false });
+    useCustomBots([MY_REVIEWER]);
     expect(isTriggerComment(ask.body)).toBe(true);
     expect(botsTriggeredBy(ask.body)).toEqual([{ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]' }]);
     expect(verdictsFrom([], [ask], HEAD, [], T0)[0]).toMatchObject({ id: 'custom:my-reviewer[bot]', verdict: 'running' });
-    // Offering one posts a comment in the reader's name: not until the reader allows the repository's config.
-    expect(rerunTriggerFor('custom:my-reviewer[bot]')).toBeNull();
+    useCustomBots([]);
+    expect(isTriggerComment(ask.body)).toBe(false);
   });
 
   it('leave a registry bot to the registry, its checks joining the rules', () => {

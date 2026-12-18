@@ -3584,7 +3584,7 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   reviewPass += 1;
   if (paths !== undefined) diffPaths = paths;
   if (bots !== undefined) repoBots = bots;
-  useCustomBots(repoBots.customBots, { offered: repoBots.customOffered });
+  useCustomBots(repoBots.customBots);
   const page = describePage(new URL(window.location.href));
   forgetViewFocusElsewhere();
   if (page.kind !== 'pull-conversation' || !settings.enabled || !settings.prOverview) {

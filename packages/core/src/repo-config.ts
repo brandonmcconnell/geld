@@ -182,6 +182,31 @@ function checkCustomBots(issues: SettingsIssue[], path: string, value: unknown):
     if (entry.name !== undefined && (typeof entry.name !== 'string' || entry.name.trim() === '')) issues.push({ path: `${at}.name`, message: `Expected a name to show, got ${describeValue(entry.name)}.` });
     checkTextList(issues, `${at}.checks`, entry.checks, 'check name');
     checkTextList(issues, `${at}.triggers`, entry.triggers, 'trigger comment');
+    if (typeof entry.login === 'string') checkTriggerShapes(issues, `${at}.triggers`, entry.triggers, entry.login.trim().replace(/^@/, ''));
+  });
+}
+
+/** Longest trigger comment: a command, not a message. */
+const MAX_TRIGGER_LENGTH = 100;
+
+/**
+ * A trigger is posted as the reader when they press Run, so it must be a command to the bot it starts and nothing
+ * else: `@<the bot's handle>` or a `/command` first, no other mention, and short. Text chosen by whoever wrote the
+ * config is otherwise a comment in the reader's name, which workflows acting on comments read with their authority.
+ */
+function checkTriggerShapes(issues: SettingsIssue[], path: string, value: unknown, login: string): void {
+  const entries = typeof value === 'string' ? [value] : Array.isArray(value) ? value : [];
+  const handle = `@${login.replace(/\[bot\]$/i, '').toLowerCase()}`;
+  entries.forEach((entry: unknown, index) => {
+    if (typeof entry !== 'string' || entry.trim() === '' || /[\r\n]/.test(entry)) return;
+    const at = typeof value === 'string' ? path : `${path}[${index}]`;
+    const text = entry.trim();
+    const lower = text.toLowerCase();
+    const named = (lower === handle || lower.startsWith(`${handle} `)) || /^\/[a-z0-9][\w-]*(?:\s|$)/i.test(text);
+    const rest = lower.startsWith(handle) ? lower.slice(handle.length) : lower;
+    if (!named) issues.push({ path: at, message: `"${text}" must start with the bot's handle (${handle}) or a /command.` });
+    else if (/(^|\s)@[\w-]/.test(rest)) issues.push({ path: at, message: `"${text}" mentions someone besides the bot.` });
+    else if (text.length > MAX_TRIGGER_LENGTH) issues.push({ path: at, message: `A trigger comment is at most ${MAX_TRIGGER_LENGTH} characters.` });
   });
 }
 

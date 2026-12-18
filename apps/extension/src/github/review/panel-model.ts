@@ -41,13 +41,11 @@ export interface RepoBotsHint {
    * is not in use, `'loading'` while a config in use is still being read: Apply waits then, so it never resolves against it.
    */
   readonly resolveOnFix: boolean | null | 'loading';
-  /** The review bots of its own the repository and its organisation declare (`customBots`), read whatever the reader decided. */
+  /** The review bots of its own the repository and its organisation declare (`customBots`), once the reader allows its config. */
   readonly customBots: readonly CustomBotSpec[];
-  /** Whether those bots' triggers may be offered: only once the reader allows the repository's config (`ReviewBot.offered`). */
-  readonly customOffered: boolean;
 }
 
-export const NO_REPO_BOTS: RepoBotsHint = { declared: null, configured: new Map(), apiTriggers: new Map(), resolveOnFix: null, customBots: [], customOffered: false };
+export const NO_REPO_BOTS: RepoBotsHint = { declared: null, configured: new Map(), apiTriggers: new Map(), resolveOnFix: null, customBots: [] };
 
 /** The comment that asks bot `id` to run here: the Geld workflow's command where it applies, else the bot's own trigger. */
 export function triggerFor(id: string, hint: RepoBotsHint): string | null {

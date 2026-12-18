@@ -1074,10 +1074,10 @@ export class GeldController {
     const declared = resolved !== null && !resolved.loading && this.repoDecision(repo) === 'use' ? declaredReviewBots(validConfigs(resolved)) : null;
     const inUse = resolved !== null && this.repoDecision(repo) === 'use';
     const resolveOnFix = !inUse ? null : resolved.loading ? 'loading' : repoResolvesOnFix(validConfigs(resolved));
-    // The repository's own bots are read whatever the reader decided, short of ignoring its config: they change how the
-    // page reads, not what it hides. Their triggers wait for the reader's yes (`ReviewBot.offered`).
-    const customBots = resolved === null || resolved.loading || this.repoDecision(repo) === 'ignore' ? [] : declaredCustomBots(validConfigs(resolved));
-    return { declared, configured: this.repoConfigs.botConfigs(window.location.origin, repo).found, apiTriggers: this.apiTriggers(repo), resolveOnFix, customBots, customOffered: inUse };
+    // The repository's own bots wait for the reader's yes, as its other declarations do: a declared trigger folds a
+    // matching comment out of the digest, a declared check speaks for the bot, and Run posts the trigger as the reader.
+    const customBots = inUse && !resolved.loading ? declaredCustomBots(validConfigs(resolved)) : [];
+    return { declared, configured: this.repoConfigs.botConfigs(window.location.origin, repo).found, apiTriggers: this.apiTriggers(repo), resolveOnFix, customBots };
   }
 
   /**
