@@ -33,10 +33,12 @@ async function run(path, bots, answer) {
   const calls = [];
   const reactions = [];
   const failures = [];
+  const replies = [];
   const github = {
     rest: {
       reactions: { createForIssueComment: async ({ content }) => reactions.push(content) },
       repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: 'admin' } }) },
+      issues: { createComment: async ({ issue_number, body }) => replies.push({ issue_number, body }) },
     },
   };
   const context = {
@@ -56,14 +58,18 @@ async function run(path, bots, answer) {
     return { ok: status >= 200 && status < 300, status, json: async () => json };
   };
   await new AsyncFunction('github', 'context', 'core', 'process', 'fetch', triggerScript(path))(github, context, core, { env }, fetch);
-  return { calls, reactions, failures };
+  return { calls, reactions, failures, replies };
 }
 
 for (const path of WORKFLOWS) {
   test(`${path}: Greptile is found by its address and asked for a posted review`, async () => {
-    const { calls, reactions, failures } = await run(path, 'greptile', (url) =>
+    const { calls, reactions, failures, replies } = await run(path, 'greptile', (url) =>
       url.includes('/v1/repositories') ? { json: { items: [{ id: '104829', name: 'acme/api' }], nextCursor: null } } : { status: 201, json: { id: 'review-1', status: 'PENDING' } },
     );
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].issue_number, 42);
+    assert.match(replies[0].body, /\| Greptile \| 🚀 Started \|/);
+    assert.match(replies[0].body, /<span title='geld-run:\{"command":1,"by":"maintainer"/);
     assert.deepEqual(
       calls.map(({ url, method }) => `${method} ${url}`),
       ['GET https://api.greptile.com/v1/repositories?remoteUrl=github.com%2Facme%2Fapi', 'POST https://api.greptile.com/v1/code-reviews'],
@@ -82,9 +88,10 @@ for (const path of WORKFLOWS) {
   });
 
   test(`${path}: Greptile's refusal is reported in its own words`, async () => {
-    const { reactions, failures } = await run(path, 'greptile', (url) =>
+    const { reactions, failures, replies } = await run(path, 'greptile', (url) =>
       url.includes('/v1/repositories') ? { json: { items: [{ id: '104829' }], nextCursor: null } } : { status: 403, json: { title: 'Reviews not enabled', detail: 'Merge request reviews are not enabled for this repository.' } },
     );
+    assert.match(replies[0].body, /\| Greptile \| 🚫 Not started · Greptile answered 403: Merge request reviews are not enabled for this repository\. \|/);
     assert.deepEqual(reactions, ['-1']);
     assert.deepEqual(failures, ['greptile: Greptile answered 403: Merge request reviews are not enabled for this repository.']);
   });

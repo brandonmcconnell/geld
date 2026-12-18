@@ -1,5 +1,6 @@
 export * from './model';
 export * from './bots';
+export * from './run-status';
 export * from './cluster';
 export * from './addressed';
 export * from './consolidate';

@@ -227,5 +227,30 @@ jobs:
             const failed = results.flatMap((result, index) => (result.status === 'rejected' ? [`${bots[index]}: ${result.reason.message}`] : []));
             // The bots' APIs act for the organization the key belongs to, so who asked is recorded here, with the run.
             for (const [index, result] of results.entries()) if (result.status === 'fulfilled') core.info(`${bots[index]}: review queued for ${comment.user.login}`);
+
+            // One reply naming how each bot's start went; the Geld summary keeps its rows up to date as the bots report,
+            // and the Geld extension reads which bots started from it. Kept in step with renderRunStatus in
+            // packages/review/src/run-status.ts (one reaction answers for the whole command, so it cannot say which).
+            const names = { greptile: 'Greptile', bugbot: 'Bugbot', devin: 'Devin' };
+            const line = (text) => { const one = String(text).replace(/\s+/g, ' ').trim(); return one.length > 200 ? `${one.slice(0, 199)}…` : one; };
+            const cell = (text) => line(text).replace(/\|/g, '\\|');
+            const rows = results.map((result, index) => result.status === 'fulfilled'
+              ? { bot: bots[index], state: 'started' }
+              : { bot: bots[index], state: 'not-started', detail: line(result.reason.message) });
+            const status = { command: comment.id, by: comment.user.login, rows };
+            const attribute = `geld-run:${JSON.stringify(status)}`.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const words = { started: '🚀 Started', 'not-started': '🚫 Not started' };
+            const reply = [
+              `**Geld run** · asked by ${cell(comment.user.login)} in [this comment](#issuecomment-${comment.id})`,
+              '',
+              '| Bot | Status |',
+              '| --- | --- |',
+              ...rows.map((row) => `| ${names[row.bot]} | ${cell(row.detail === undefined ? words[row.state] : `${words[row.state]} · ${row.detail}`)} |`),
+              '',
+              `<sub>Updated as the bots report.</sub><span title='${attribute}'></span>`,
+            ].join('\n');
+            await github.rest.issues
+              .createComment({ owner, repo, issue_number: pr.number, body: reply })
+              .catch((error) => core.warning(`Could not post the run status (${error.status ?? error.message}).`));
             await react(failed.length === 0 ? 'rocket' : '-1');
             if (failed.length > 0) core.setFailed(failed.join('\n'));

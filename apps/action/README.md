@@ -64,6 +64,12 @@ env:
 - **GitHub Enterprise Server:** Greptile is sent the server's address (`remoteUrl`) so it finds the repository there. Bugbot and Devin take the pull request's own link.
 - **Parallel:** the `trigger` job has no concurrency group, so every command runs, alongside the others and the summary. The `summary` job keeps its own group, which cancels older summary runs so only the newest rewrites the comment.
 - **Result:** a 🚀 reaction on the comment when every bot was queued, 👎 otherwise, with the reason in the run's log. A queued review still runs on the bot's side and posts as usual.
+- **Status reply:** one reaction cannot say which of several bots started, so the job also posts one reply with a row per bot (🚀 Started, or 🚫 Not started and why). The `summary` job then keeps that reply's rows up to date as each bot reports (⏳ Running, ✅ Clean, ⚠️ Findings, ✅ Resolved, ❌ Failed, ⏭️ Skipped, ❔ No word), editing the same comment, and a row stays as it is once it says how the run went or the bot is asked again. The extension reads which bots started from the reply and folds it out of the digest, since the bots' pills say the same.
+
+  | Bot | Status |
+  | --- | --- |
+  | Greptile | ⚠️ Findings · 2 findings |
+  | Bugbot | 🚫 Not started · set GELD_BUGBOT_SECRET_NAME in the workflow to the name of the secret holding its key |
 - **From the extension:** on a repository whose Geld workflow names a secret for a bot, Rerun and Request a review post `/geld run <bot>` for that bot instead of its tag comment, with no setting to turn on: the workflow file is the switch, per repository. Bots with no secret named keep their usual tag comment. The extension reads the workflow file for the names, never the keys. The digest reads the workflow's 🚀 as the bot taking the run and its 👎 as no run.
 
 Repositories that copied an earlier version of `examples/geld.yml` need to copy it again to get this job: `uses: …@main` updates the Action's code, not the workflow file.
