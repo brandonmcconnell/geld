@@ -1312,6 +1312,11 @@ export interface BotComment {
    */
   readonly reactions?: readonly CommentReaction[];
   /**
+   * For a `/geld run` command, what the Geld workflow's status reply (`run-status.ts`) says each bot's request came
+   * to, by bot id: one comment naming several bots gets one reaction, and the reply tells them apart.
+   */
+  readonly runAnswers?: Readonly<Record<string, 'queued' | 'failed'>>;
+  /**
    * When it was last edited, ISO, when the reader of the page knows. A bot
    * that reports a re-run by rewriting its summary in place (Greptile's
    * "Reviews (2)", a new confidence score) posts nothing new, so the edit is
@@ -1622,9 +1627,9 @@ export function verdictsFrom(
       // `/geld run <bot>` is answered by the Geld workflow, not the bot: its 🚀 is the bot taking the run, its 👎 (a
       // missing key, a refusal) or no answer after the grace (no workflow on this repository) is no run at all.
       const viaWorkflow = geldRunBots(comment.body).length > 0;
-      const workflow = viaWorkflow ? geldRunAnswer(comment) : null;
       for (const asked of botsTriggeredBy(comment.body, extraLogins)) {
         if (asked.id === id) continue;
+        const workflow = viaWorkflow ? geldRunAnswer(comment, asked.id) : null;
         if (viaWorkflow && (workflow === 'failed' || (workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS))) continue;
         // A bot that reacts when it takes a trigger, and has not after the grace: it never saw this one.
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && botById(asked.id)?.acknowledges === 'reaction' && !reactedBy(comment, asked.id)) continue;
@@ -2131,7 +2136,10 @@ export function workflowApiTriggerBots(text: string): ReadonlySet<string> {
  * person is not the workflow's: only an App's counts (the workflow reacts
  * as `github-actions[bot]`, or as the App whose token it was given).
  */
-export function geldRunAnswer(comment: Pick<BotComment, 'reactions'>): 'queued' | 'failed' | null {
+export function geldRunAnswer(comment: Pick<BotComment, 'reactions' | 'runAnswers'>, bot?: string): 'queued' | 'failed' | null {
+  // The status reply names each bot; the reaction answers for the whole command (👎 when any one failed).
+  const answer = bot === undefined ? undefined : comment.runAnswers?.[bot];
+  if (answer !== undefined) return answer;
   const fromApps = (comment.reactions ?? []).filter((reaction) => /\[bot\]$/i.test(reaction.login) || reaction.login.toLowerCase() === 'github-actions');
   if (fromApps.some((reaction) => reaction.emoji.toLowerCase() === 'thumbs down')) return 'failed';
   if (fromApps.some((reaction) => reaction.emoji.toLowerCase() === 'rocket')) return 'queued';

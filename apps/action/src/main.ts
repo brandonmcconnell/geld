@@ -29,6 +29,7 @@ import {
 import type { AddressedOutputItem, ConsolidateInputItem, ConsolidateOutputItem, GeldPrMeta, ProducerRecord, RawComment, ReviewItem, ReviewSummary } from '@geld/review';
 import { filesChangedBetween, repositoryTracker, trackerStates, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull, tokenLogin, upsertIssueComment } from './github';
 import type { GithubClient } from './github';
+import { refreshedRunStatuses } from './run-status';
 
 const ACTION_VERSION = '0.2.0';
 const FIX_MODES = ['all', 'bots', 'ai', 'off'] as const;
@@ -217,6 +218,15 @@ export async function run(env: Record<string, string | undefined> = process.env,
 
   // Deterministic pass first: the same items the extension's crawler would build.
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });
+  // The `/geld run` replies' rows follow the bots' verdicts, which no model changes.
+  for (const edit of refreshedRunStatuses(loaded, draft.bots, self)) {
+    try {
+      await upsertIssueComment(client, event.owner, event.repo, event.number, edit.id, edit.body);
+      console.log(`Updated the /geld run status comment ${edit.id}.`);
+    } catch (error) {
+      console.warn(`Could not update the /geld run status comment ${edit.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   if (!useAi) {
     const body = renderSummary(draft, { owner: event.owner, repo: event.repo, number: event.number,links:ticketLinks });
     const id = await upsertIssueComment(client, event.owner, event.repo, event.number, existing?.commentId ?? null, body);

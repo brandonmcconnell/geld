@@ -82,7 +82,7 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
   for (const [id, list] of triggerAsks(comments, extraLogins)) {
     for (const ask of list) {
       if (geldRunBots(ask.comment.body).length > 0) {
-        if (geldRunAnswer(ask.comment) === null) out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + ACK_GRACE_MS });
+        if (geldRunAnswer(ask.comment, id) === null) out.set(ask.comment.anchor, { anchor: ask.comment.anchor, at: ask.at, until: ask.at + ACK_GRACE_MS });
         continue;
       }
       if (botById(id)?.acknowledges !== 'reaction') continue;
@@ -166,9 +166,9 @@ export function botRequestStates(input: BotRequestInput): ReadonlyMap<string, Bo
     const logins = loginsOf(id, posted?.login ?? record?.login ?? id);
     const since = posted?.at ?? click?.at ?? input.now;
     // A `/geld run` command is answered by the Geld workflow, not the bot: its 🚀 is the run taken, its 👎 no run.
-    // The bot's own sign still wins: one 👎 covers every bot the command named, and the others may well have run.
+    // The bot's own sign still wins: without the workflow's status reply one 👎 covers every bot the command named.
     const viaWorkflow = posted !== null && geldRunBots(posted.comment.body).length > 0;
-    const workflow = viaWorkflow && posted !== null ? geldRunAnswer(posted.comment) : null;
+    const workflow = viaWorkflow && posted !== null ? geldRunAnswer(posted.comment, id) : null;
     if (workflow === 'queued' || acknowledged(id, logins, posted?.comment ?? null, since, input)) continue;
     const start = click?.at ?? since;
     // The workflow's job has to start before it can answer, which takes longer than a bot's reaction.

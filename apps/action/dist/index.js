@@ -3423,8 +3423,8 @@ function parseCount(text) {
   const value = Number.parseInt(digits, 10);
   return Number.isFinite(value) ? value : null;
 }
-function pluralize(count, singular, plural2) {
-  return `${formatCount(count)} ${count === 1 ? singular : plural2}`;
+function pluralize(count, singular, plural3) {
+  return `${formatCount(count)} ${count === 1 ? singular : plural3}`;
 }
 function addTotals(a, b) {
   return {
@@ -12773,7 +12773,7 @@ var init_src = __esm({
 function tokenKind(token) {
   return token.startsWith("ghu_") ? "app" : "oauth";
 }
-function isRecord11(value) {
+function isRecord12(value) {
   return typeof value === "object" && value !== null;
 }
 function str(record4, key) {
@@ -12785,7 +12785,7 @@ function num(record4, key) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function parseTokenResponse(body, now) {
-  if (!isRecord11(body)) return null;
+  if (!isRecord12(body)) return null;
   const accessToken = str(body, "access_token");
   if (accessToken === null) return null;
   const expiresIn = num(body, "expires_in");
@@ -12805,7 +12805,7 @@ async function postForm(fetchImpl, url2, fields) {
     body: new URLSearchParams(fields).toString()
   });
   const body = await response.json().catch(() => null);
-  return { status: response.status, body: isRecord11(body) ? body : null };
+  return { status: response.status, body: isRecord12(body) ? body : null };
 }
 async function requestDeviceCode(clientId, options = {}) {
   const fetchImpl = options.fetch ?? defaultFetch;
@@ -23664,8 +23664,8 @@ var error43 = () => {
       case "not_multiple_of":
         return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
       case "unrecognized_keys": {
-        const plural2 = issue2.keys.length > 1 ? "s" : "";
-        return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+        const plural3 = issue2.keys.length > 1 ? "s" : "";
+        return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
       }
       case "invalid_key":
         return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -23807,8 +23807,8 @@ var error44 = () => {
       case "not_multiple_of":
         return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
       case "unrecognized_keys": {
-        const plural2 = issue2.keys.length > 1 ? "s" : "";
-        return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+        const plural3 = issue2.keys.length > 1 ? "s" : "";
+        return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
       }
       case "invalid_key":
         return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -33356,9 +33356,9 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
     if (comment.resolved === void 0 && isTriggerComment(comment.body, extraLogins)) {
       const at = comment.createdAt === void 0 ? NaN : Date.parse(comment.createdAt);
       const viaWorkflow = geldRunBots(comment.body).length > 0;
-      const workflow = viaWorkflow ? geldRunAnswer(comment) : null;
       for (const asked of botsTriggeredBy(comment.body, extraLogins)) {
         if (asked.id === id) continue;
+        const workflow = viaWorkflow ? geldRunAnswer(comment, asked.id) : null;
         if (viaWorkflow && (workflow === "failed" || workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS)) continue;
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && botById(asked.id)?.acknowledges === "reaction" && !reactedBy(comment, asked.id)) continue;
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
@@ -33654,7 +33654,9 @@ function geldRunBots(body) {
   const ids = [...new Set(match[1].toLowerCase().split(/[ \t,]+/).filter((id) => id !== ""))];
   return ids.every((id) => API_TRIGGER_BOT_IDS.includes(id)) ? ids : [];
 }
-function geldRunAnswer(comment) {
+function geldRunAnswer(comment, bot) {
+  const answer = bot === void 0 ? void 0 : comment.runAnswers?.[bot];
+  if (answer !== void 0) return answer;
   const fromApps = (comment.reactions ?? []).filter((reaction) => /\[bot\]$/i.test(reaction.login) || reaction.login.toLowerCase() === "github-actions");
   if (fromApps.some((reaction) => reaction.emoji.toLowerCase() === "thumbs down")) return "failed";
   if (fromApps.some((reaction) => reaction.emoji.toLowerCase() === "rocket")) return "queued";
@@ -33701,6 +33703,121 @@ function isSingleTrigger(body, extraLogins) {
   const handle = /^@([\w-]+)/.exec(text)?.[1];
   if (handle === void 0) return true;
   return REVIEW_BOTS.some((bot) => bot.triggers.some((trigger) => trigger.toLowerCase().startsWith(`@${handle}`)) || bot.logins.some((login) => login.toLowerCase().startsWith(handle)));
+}
+
+// ../../packages/review/src/run-status.ts
+var RUN_STATUS_PREFIX = "geld-run:";
+var RUN_STATUS_SELECTOR = `span[title^="${RUN_STATUS_PREFIX}"]`;
+var RUN_ROW_STATES = ["started", "not-started", "failed", "running", "clean", "findings", "resolved", "skipped", "unknown"];
+var ROW_WORDS = {
+  started: "\u{1F680} Started",
+  "not-started": "\u{1F6AB} Not started",
+  failed: "\u274C Failed",
+  running: "\u23F3 Running",
+  clean: "\u2705 Clean",
+  findings: "\u26A0\uFE0F Findings",
+  resolved: "\u2705 Resolved",
+  skipped: "\u23ED\uFE0F Skipped",
+  unknown: "\u2754 No word"
+};
+var OPEN_STATES = /* @__PURE__ */ new Set(["started", "running"]);
+function isRowState(value) {
+  return typeof value === "string" && RUN_ROW_STATES.some((state) => state === value);
+}
+function isRecord10(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parseRunStatus(json2) {
+  let value;
+  try {
+    value = JSON.parse(json2);
+  } catch {
+    return null;
+  }
+  if (!isRecord10(value) || typeof value.command !== "number" || !Number.isInteger(value.command) || typeof value.by !== "string" || !Array.isArray(value.rows)) return null;
+  const rows = [];
+  for (const row of value.rows) {
+    if (!isRecord10(row) || typeof row.bot !== "string" || !/^[a-z][a-z0-9-]*$/.test(row.bot) || !isRowState(row.state)) return null;
+    const detail = typeof row.detail === "string" && row.detail.trim() !== "" ? row.detail.trim() : null;
+    rows.push({ bot: row.bot, state: row.state, ...detail === null ? {} : { detail } });
+  }
+  return { command: value.command, by: value.by, rows };
+}
+function decodeEntities(text) {
+  return text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+function runStatusFromMarkdown(body) {
+  const matches = [...body.matchAll(/<span title='geld-run:([^']*)'><\/span>/g)];
+  const last = matches[matches.length - 1]?.[1];
+  return last === void 0 ? null : parseRunStatus(decodeEntities(last));
+}
+function cell(text) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return (line.length > 200 ? `${line.slice(0, 199)}\u2026` : line).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\|/g, "\\|");
+}
+function renderRunStatus(status) {
+  const rows = status.rows.map((row) => `| ${cell(botTitle(row.bot, row.bot))} | ${cell(row.detail === void 0 ? ROW_WORDS[row.state] : `${ROW_WORDS[row.state]} \xB7 ${row.detail}`)} |`);
+  const attribute = (RUN_STATUS_PREFIX + JSON.stringify(status)).replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return [
+    `**Geld run** \xB7 asked by ${cell(status.by)} in [this comment](#issuecomment-${status.command})`,
+    "",
+    "| Bot | Status |",
+    "| --- | --- |",
+    ...rows,
+    "",
+    `<sub>Updated as the bots report.</sub><span title='${attribute}'></span>`
+  ].join("\n");
+}
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+function rowFromVerdict(bot, record4) {
+  switch (record4.verdict) {
+    case "running":
+      return { bot, state: "running" };
+    case "loading":
+      return null;
+    case "clean":
+      return { bot, state: "clean" };
+    case "findings":
+      if (record4.count === 0) return { bot, state: "resolved" };
+      return record4.count === void 0 ? { bot, state: "findings" } : { bot, state: "findings", detail: plural(record4.count, "finding") };
+    case "failed":
+      return record4.reason === void 0 ? { bot, state: "failed" } : { bot, state: "skipped", detail: record4.reason };
+    case "unknown":
+      return { bot, state: "unknown" };
+  }
+}
+function nextRow(bot, record4, evidence) {
+  const refusal = evidence.refused?.get(bot);
+  if (refusal !== void 0) return { bot, state: "skipped", detail: refusal };
+  if (record4 === void 0) return null;
+  const settled = record4.verdict !== "running" && record4.verdict !== "loading";
+  if (settled && evidence.ofThisRun?.(record4) === false) return null;
+  return rowFromVerdict(bot, record4);
+}
+function updateRunStatus(status, bots, askedSince, evidence = {}) {
+  const rows = status.rows.map((row) => {
+    if (!OPEN_STATES.has(row.state) || askedSince.has(row.bot)) return row;
+    const next = nextRow(row.bot, bots.find((entry2) => entry2.id === row.bot), evidence);
+    return next === null || next.state === row.state && next.detail === row.detail ? row : next;
+  });
+  return rows.every((row, index) => row === status.rows[index]) ? status : { ...status, rows };
+}
+function runAnswersOf(status) {
+  return Object.fromEntries(status.rows.map((row) => [row.bot, row.state === "not-started" ? "failed" : "queued"]));
+}
+function withRunAnswers(comments, replies) {
+  const answers = /* @__PURE__ */ new Map();
+  for (const reply of replies) {
+    if (reply.status === null || !/\[bot\]$/i.test(reply.author)) continue;
+    answers.set(`issuecomment-${reply.status.command}`, runAnswersOf(reply.status));
+  }
+  if (answers.size === 0) return comments;
+  return comments.map((comment) => {
+    const runAnswers = answers.get(comment.anchor);
+    return runAnswers === void 0 ? comment : { ...comment, runAnswers };
+  });
 }
 
 // ../../packages/review/src/cluster.ts
@@ -34104,7 +34221,7 @@ var CARRIER = new RegExp("title='" + PAYLOAD_ATTR_PREFIX + "([^']*)'");
 function encodePayloadAttribute(json2) {
   return PAYLOAD_ATTR_PREFIX + json2.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
-function decodeEntities(text) {
+function decodeEntities2(text) {
   return text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 function normaliseRenderedJson(text) {
@@ -34112,7 +34229,7 @@ function normaliseRenderedJson(text) {
 }
 function extractPayloadText(body) {
   const carried = CARRIER.exec(body);
-  if (carried?.[1] !== void 0) return decodeEntities(carried[1]);
+  if (carried?.[1] !== void 0) return decodeEntities2(carried[1]);
   const normalised = normaliseRenderedJson(body);
   const fenced = FENCE.exec(normalised);
   if (fenced?.[1] !== void 0) return fenced[1].trim();
@@ -34437,7 +34554,7 @@ function joinUrl(base, path) {
   const rest = path.replace(/^\/+/, "");
   return `${origin}/${VERSIONED_BASE.test(origin) ? rest.replace(/^v1\//i, "") : rest}`;
 }
-function isRecord10(value) {
+function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function contentOf(value) {
@@ -34446,7 +34563,7 @@ function contentOf(value) {
   const parts2 = [];
   for (const part of value) {
     if (typeof part === "string") parts2.push(part);
-    else if (isRecord10(part) && typeof part.text === "string") parts2.push(part.text);
+    else if (isRecord11(part) && typeof part.text === "string") parts2.push(part.text);
   }
   const joined = parts2.join("");
   return joined === "" ? null : joined;
@@ -34477,7 +34594,7 @@ var PROVIDER_WORDS = new Set(
 function messageIn(value) {
   if (typeof value === "string") return value.trim() === "" ? null : value;
   if (Array.isArray(value)) return messageIn(value[0]);
-  if (!isRecord10(value)) return null;
+  if (!isRecord11(value)) return null;
   for (const key of ["error", "message", "detail"]) {
     const found = messageIn(value[key]);
     if (found !== null) return found;
@@ -34556,10 +34673,10 @@ async function completeChat(options) {
       if (!response.ok) return (await refusalOf(response, options.apiKey)).refusal;
     }
     const payload = await response.json();
-    if (!isRecord10(payload) || !Array.isArray(payload.choices))
+    if (!isRecord11(payload) || !Array.isArray(payload.choices))
       return { ok: false, reason: "Completion response was empty." };
     const first = payload.choices[0];
-    const message = isRecord10(first) && isRecord10(first.message) ? first.message : null;
+    const message = isRecord11(first) && isRecord11(first.message) ? first.message : null;
     const text = message === null ? null : contentOf(message.content);
     if (text === null) return { ok: false, reason: "Completion response had no text." };
     const model = typeof payload.model === "string" ? payload.model : options.model;
@@ -34641,7 +34758,7 @@ function vercelStatus(word) {
   return statusFromText(word);
 }
 function tableRowFor(doc, project) {
-  return lines(doc).find((line) => line.startsWith("|") && line.split("|").some((cell) => cell.trim() === project)) ?? null;
+  return lines(doc).find((line) => line.startsWith("|") && line.split("|").some((cell2) => cell2.trim() === project)) ?? null;
 }
 var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 function vercelRowTime(row) {
@@ -34690,7 +34807,7 @@ function parseVercel(doc) {
       const image = doc.images.find((candidate) => /vercel\.com\/static\/status\//.test(candidate.src) && candidate.alt.trim() !== "");
       if (image !== void 0 && projectLinks.length === 1) status = vercelStatus(image.alt);
     }
-    if (status === "unknown" && row !== null) status = statusFromText(row.split("|").filter((cell) => cell.trim() !== name).join("|"));
+    if (status === "unknown" && row !== null) status = statusFromText(row.split("|").filter((cell2) => cell2.trim() !== name).join("|"));
     const at = inspector === void 0 ? doc.links.indexOf(link) : doc.links.indexOf(inspector);
     const visit2 = doc.links.slice(at + 1).find((candidate) => /^(visit )?preview$/i.test(candidate.text.trim()) && isExternal(candidate.href));
     if (status === "unknown" && visit2 !== void 0) status = "ready";
@@ -34726,7 +34843,7 @@ function parseCloudflare(doc) {
   }
   if (out.length === 0) {
     for (const line of lines(doc)) {
-      const cells = line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "");
+      const cells = line.split("|").map((cell2) => cell2.trim()).filter((cell2) => cell2 !== "");
       if (cells.length < 3 || !/deploy|building|success|fail/i.test(cells[0] ?? "")) continue;
       out.push(preview("cloudflare", doc, cells[1] ?? "", statusFromText(cells[0] ?? ""), null, logs?.href ?? null));
     }
@@ -34735,7 +34852,7 @@ function parseCloudflare(doc) {
 }
 function tableRows(doc) {
   return lines(doc).filter((line) => line.includes("|") && !/^\|?\s*:?-+/.test(line)).map(
-    (line) => line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "")
+    (line) => line.split("|").map((cell2) => cell2.trim()).filter((cell2) => cell2 !== "")
   );
 }
 function parseMintlify(doc) {
@@ -34745,8 +34862,8 @@ function parseMintlify(doc) {
   const rows = tableRows(doc).filter((cells) => cells.length >= 3 && !/^project$/i.test(cells[0] ?? ""));
   projectLinks.forEach((link, index) => {
     const name = link.text.trim();
-    const row = rows.find((cells) => cells.some((cell) => cell.includes(name))) ?? rows[index];
-    const statusCell = row?.find((cell) => /ready|building|failed|error|🟢|🟡|🔴/i.test(cell)) ?? "";
+    const row = rows.find((cells) => cells.some((cell2) => cell2.includes(name))) ?? rows[index];
+    const statusCell = row?.find((cell2) => /ready|building|failed|error|🟢|🟡|🔴/i.test(cell2)) ?? "";
     out.push(preview("mintlify", doc, name, statusFromText(statusCell), previews[index]?.href ?? previews[0]?.href ?? null, link.href));
   });
   if (out.length === 0 && previews.length > 0) out.push(preview("mintlify", doc, "docs", "ready", previews[0]?.href ?? null, null));
@@ -35018,10 +35135,11 @@ function buildMeta(pr, options) {
       return first === void 0 ? [] : [{ comment: { author: first.author, body: first.body, anchor: `discussion_r${first.databaseId}`, createdAt: first.createdAt, resolved: thread.isResolved }, at: momentOf(first.author, first.createdAt), rank: 1 }];
     })
   ];
-  const botComments = ordered.sort((a, b) => {
+  const sorted = ordered.sort((a, b) => {
     if (!Number.isNaN(a.at) && !Number.isNaN(b.at) && a.at !== b.at) return a.at - b.at;
     return a.rank - b.rank;
   }).map((entry2) => entry2.comment);
+  const botComments = withRunAnswers(sorted, pr.comments.map((comment) => ({ author: comment.author, status: runStatusFromMarkdown(comment.body) })));
   const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true, botChecks: options.botChecks ?? [] });
   const previews = pr.comments.flatMap((comment) => parsePreviews(previewDocFromMarkdown(comment.author, `issuecomment-${comment.databaseId}`, comment.body, comment.createdAt)));
   const meta3 = {
@@ -35045,7 +35163,7 @@ function botOnlyForRewrite(items) {
 
 // ../../packages/review/src/reporters.ts
 init_src();
-function plural(count, noun) {
+function plural2(count, noun) {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
 var REPORTERS = [
@@ -35060,7 +35178,7 @@ var REPORTERS = [
       const failures = /\bfound (\d+) (?:test )?failures?\b/i.exec(body);
       if (failures !== null) {
         const count = Number(failures[1]);
-        return { state: "failed", headline: plural(count, "test failure"), count, short: [{ text: plural(count, "failure") }] };
+        return { state: "failed", headline: plural2(count, "test failure"), count, short: [{ text: plural2(count, "failure") }] };
       }
       if (/\b(?:all tests passed|no (?:test )?failures)\b/i.test(body)) return { state: "passed", headline: "Tests passed", short: [] };
       return null;
@@ -35080,19 +35198,19 @@ var REPORTERS = [
         const rows = body.match(/(?:\*\*|<strong>)(Block|Warn|Monitor|Ignore)(?:\*\*|<\/strong>)/g) ?? [];
         const count = rows.length;
         const blocked = rows.filter((row) => /Block/.test(row)).length;
-        const parts2 = count > 0 ? [{ text: plural(count, "alert") }] : [];
+        const parts2 = count > 0 ? [{ text: plural2(count, "alert") }] : [];
         if (blocked > 0) parts2.push({ text: String(blocked), glyph: "dot", tone: "bad" });
-        return { state: "failed", headline: count > 0 ? `${plural(count, "alert")} in dependencies` : "Alerts in dependencies", ...count > 0 ? { count } : {}, short: parts2 };
+        return { state: "failed", headline: count > 0 ? `${plural2(count, "alert")} in dependencies` : "Alerts in dependencies", ...count > 0 ? { count } : {}, short: parts2 };
       }
       if (/\ball alerts resolved\b/i.test(body)) return { state: "passed", headline: "All alerts resolved", short: [] };
       if (/\breview the following changes in (?:direct )?dependencies\b/i.test(body)) {
         const refs = body.replace(/\u200b/g, "").match(/(?:^|[\s|[])(?:npm|pypi|golang|go|github|maven|cargo|gem|rubygems|nuget|huggingface|chrome|vscode|actions)\/@?[^\s@\]|]+@/gm) ?? [];
         const count = refs.length;
-        return { state: "info", headline: "Changes in direct dependencies", ...count > 0 ? { count } : {}, short: count > 0 ? [{ text: plural(count, "package") }] : [] };
+        return { state: "info", headline: "Changes in direct dependencies", ...count > 0 ? { count } : {}, short: count > 0 ? [{ text: plural2(count, "package") }] : [] };
       }
       if (/\bnew and removed dependencies detected\b/i.test(body) || /\bnew dependencies detected\b/i.test(body)) {
         const added = (body.match(/^(?:\|\s*\[)?(?:npm|pypi|golang|go|github|maven|cargo|gem|rubygems|nuget|huggingface|chrome|vscode|actions)\/@?[^\s@\]|]+@/gim) ?? []).length;
-        return { state: "info", headline: "New and removed dependencies detected", ...added > 0 ? { count: added } : {}, short: added > 0 ? [{ text: plural(added, "new package") }] : [] };
+        return { state: "info", headline: "New and removed dependencies detected", ...added > 0 ? { count: added } : {}, short: added > 0 ? [{ text: plural2(added, "new package") }] : [] };
       }
       return null;
     }
@@ -35108,7 +35226,7 @@ var REPORTERS = [
       const found = /\buncovered (\d+) (?:hardcoded )?secrets?\b/i.exec(body);
       if (found !== null) {
         const count = Number(found[1]);
-        return { state: "failed", headline: `${plural(count, "secret")} in the changes`, count, short: [{ text: plural(count, "secret") }] };
+        return { state: "failed", headline: `${plural2(count, "secret")} in the changes`, count, short: [{ text: plural2(count, "secret") }] };
       }
       if (/\bno secrets? (?:have been |were )?(?:found|detected)\b/i.test(body)) return { state: "passed", headline: "No secrets found", short: [] };
       return null;
@@ -35121,7 +35239,7 @@ for (const reporter of REPORTERS) {
 }
 function counted(words, noun, pattern) {
   const match = pattern.exec(words);
-  return match?.[1] === void 0 ? [] : [{ text: plural(Number(match[1]), noun) }];
+  return match?.[1] === void 0 ? [] : [{ text: plural2(Number(match[1]), noun) }];
 }
 var CHANGES = /(\d+) (?:visual |ui )?(?:and accessibility )?changes?\b/i;
 var DIFFS = /(\d+) (?:unresolved |visual |new )?(?:diffs?|differences?)\b/i;
@@ -35193,7 +35311,7 @@ var CHECK_REPORTERS = [
     short: (words) => {
       const issues = /(\d+) new issues?/i.exec(words);
       if (issues === null) return [];
-      const parts2 = [{ text: plural(Number(issues[1]), "issue") }];
+      const parts2 = [{ text: plural2(Number(issues[1]), "issue") }];
       const high = /(\d+) (?:high|critical)/i.exec(words);
       if (high !== null) parts2.push({ text: high[1] ?? "", glyph: "dot", tone: "bad" });
       return parts2;
@@ -35302,7 +35420,7 @@ var CHECK_REPORTERS = [
       const match = /(\d+) (secrets?|policy breaks?|incidents?)\b/i.exec(words);
       if (match?.[1] === void 0) return [];
       const noun = /^policy/i.test(match[2] ?? "") ? "policy break" : /^incident/i.test(match[2] ?? "") ? "incident" : "secret";
-      return [{ text: plural(Number(match[1]), noun) }];
+      return [{ text: plural2(Number(match[1]), noun) }];
     }
   },
   {
@@ -35366,7 +35484,7 @@ var CHECK_REPORTERS = [
     short: (words) => {
       const alerts = /\b(\d+) new alerts?\b/i.exec(words);
       if (alerts?.[1] === void 0 || Number(alerts[1]) === 0) return [];
-      const parts2 = [{ text: plural(Number(alerts[1]), "alert") }];
+      const parts2 = [{ text: plural2(Number(alerts[1]), "alert") }];
       const severe = /\b(\d+) (?:critical|high)\b/i.exec(words);
       if (severe?.[1] !== void 0) parts2.push({ text: severe[1], glyph: "dot", tone: "bad" });
       return parts2;
@@ -35442,7 +35560,7 @@ var AGENT_ID = new RegExp(`^bc-${UUID}$`, "i");
 init_src2();
 var API3 = "https://api.github.com";
 var GRAPHQL = `${API3}/graphql`;
-function isRecord12(value) {
+function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function githubJson(client, url2, init = {}) {
@@ -35459,12 +35577,12 @@ async function githubJson(client, url2, init = {}) {
 }
 async function graphql(client, query, variables) {
   const body = await githubJson(client, GRAPHQL, { method: "POST", body: JSON.stringify({ query, variables }) });
-  if (!isRecord12(body)) throw new Error("GitHub GraphQL returned a non-object.");
+  if (!isRecord13(body)) throw new Error("GitHub GraphQL returned a non-object.");
   if (body.errors !== void 0) throw new Error("GitHub GraphQL could not confirm the request");
   return body.data;
 }
 function assertPrQuery(value) {
-  if (!isRecord12(value) || !isRecord12(value.repository)) {
+  if (!isRecord13(value) || !isRecord13(value.repository)) {
     throw new Error("GitHub GraphQL returned an unexpected pull request payload.");
   }
 }
@@ -35536,7 +35654,7 @@ query GeldThreadComments($id: ID!, $cursor: String) {
 }
 `;
 function assertThreadCommentsQuery(value) {
-  if (!isRecord12(value) || !("node" in value)) throw new Error("GitHub GraphQL returned an unexpected shape for the thread comments.");
+  if (!isRecord13(value) || !("node" in value)) throw new Error("GitHub GraphQL returned an unexpected shape for the thread comments.");
 }
 async function remainingThreadComments(client, threadId, first) {
   const nodes = [...first.nodes];
@@ -35579,7 +35697,7 @@ query GeldCheckContexts($owner: String!, $name: String!, $oid: GitObjectID!, $cu
 }
 `;
 function assertCheckContextsQuery(value) {
-  if (!isRecord12(value) || !("repository" in value)) throw new Error("GitHub GraphQL returned an unexpected shape for the check contexts.");
+  if (!isRecord13(value) || !("repository" in value)) throw new Error("GitHub GraphQL returned an unexpected shape for the check contexts.");
 }
 async function remainingCheckContexts(client, owner, repo, oid, first) {
   const nodes = [...first.nodes];
@@ -35713,7 +35831,7 @@ function findSummaryComment(comments, ownLogins = []) {
 async function tokenLogin(client) {
   try {
     const body = await githubJson(client, `${API3}/user`);
-    return isRecord12(body) && typeof body.login === "string" && body.login !== "" ? body.login : null;
+    return isRecord13(body) && typeof body.login === "string" && body.login !== "" ? body.login : null;
   } catch {
     return null;
   }
@@ -35724,10 +35842,10 @@ async function filesChangedBetween(client, owner, repo, fromSha, toSha) {
     client,
     `${API3}/repos/${owner}/${repo}/compare/${encodeURIComponent(fromSha)}...${encodeURIComponent(toSha)}`
   );
-  if (!isRecord12(body) || !Array.isArray(body.files)) return [];
+  if (!isRecord13(body) || !Array.isArray(body.files)) return [];
   const paths = [];
   for (const file2 of body.files) {
-    if (isRecord12(file2) && typeof file2.filename === "string" && file2.filename !== "") paths.push(file2.filename);
+    if (isRecord13(file2) && typeof file2.filename === "string" && file2.filename !== "") paths.push(file2.filename);
   }
   return paths;
 }
@@ -35737,11 +35855,11 @@ async function upsertIssueComment(client, owner, repo, number4, existingId, body
     return existingId;
   }
   const created = await githubJson(client, `${API3}/repos/${owner}/${repo}/issues/${number4}/comments`, { method: "POST", body: JSON.stringify({ body }) });
-  if (!isRecord12(created) || typeof created.id !== "number") throw new Error("GitHub did not return the new comment id.");
+  if (!isRecord13(created) || typeof created.id !== "number") throw new Error("GitHub did not return the new comment id.");
   return created.id;
 }
 function record3(value) {
-  return isRecord12(value) ? value : null;
+  return isRecord13(value) ? value : null;
 }
 function nested(value, key) {
   const parent = record3(value);
@@ -35793,7 +35911,7 @@ async function workflowRunPull(client, owner, repo, payload) {
   if (sha2 === null || branch === null || headOwner === null || headName === null) return null;
   const head = encodeURIComponent(`${headOwner}:${branch}`);
   const listed = await githubJson(client, `${API3}/repos/${owner}/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=20&head=${head}`);
-  const pulls = Array.isArray(listed) ? listed.flatMap((entry2) => isRecord12(entry2) ? [entry2] : []) : [];
+  const pulls = Array.isArray(listed) ? listed.flatMap((entry2) => isRecord13(entry2) ? [entry2] : []) : [];
   const fromHead = pulls.filter((pull) => str2(nested(nested(pull, "head"), "repo")?.full_name)?.toLowerCase() === headName.toLowerCase());
   const exact = fromHead.find((pull) => str2(nested(pull, "head")?.sha)?.toLowerCase() === sha2.toLowerCase());
   return num2((exact ?? fromHead[0])?.number);
@@ -35823,8 +35941,67 @@ async function trackerStates(client, references) {
     if (index >= 20 || reference.provider !== "github_issues" || !reference.repository) return reference;
     const path = `repos/${reference.repository.split("/").map(encodeURIComponent).join("/")}/issues/${encodeURIComponent(reference.id)}`;
     const result = await api2.request(path);
-    return result.ok && isRecord12(result.value) && typeof result.value.state === "string" ? { ...reference, status: result.value.state } : reference;
+    return result.ok && isRecord13(result.value) && typeof result.value.state === "string" ? { ...reference, status: result.value.state } : reference;
   }));
+}
+
+// src/run-status.ts
+var WORKFLOW_LOGIN = "github-actions[bot]";
+function momentsOf(pr) {
+  const moments = /* @__PURE__ */ new Map();
+  for (const comment of pr.comments) {
+    const times = [comment.createdAt, comment.editedAt].flatMap((at) => at === void 0 ? [] : [Date.parse(at)]).filter((at) => !Number.isNaN(at));
+    if (times.length > 0) moments.set(`issuecomment-${comment.databaseId}`, Math.max(...times));
+  }
+  for (const review of pr.reviews) {
+    const at = review.submittedAt === null ? Number.NaN : Date.parse(review.submittedAt);
+    if (!Number.isNaN(at)) moments.set(`pullrequestreview-${review.databaseId}`, at);
+  }
+  for (const thread of pr.threads) {
+    for (const comment of thread.comments) {
+      const at = Date.parse(comment.createdAt);
+      if (!Number.isNaN(at)) moments.set(`discussion_r${comment.databaseId}`, at);
+    }
+  }
+  return moments;
+}
+function refusalsSince(pr, since) {
+  const latest = /* @__PURE__ */ new Map();
+  const words = [
+    ...pr.comments.map((comment) => ({ author: comment.author, body: comment.body, at: Date.parse(comment.editedAt ?? comment.createdAt) })),
+    ...pr.reviews.map((review) => ({ author: review.author, body: review.body, at: review.submittedAt === null ? Number.NaN : Date.parse(review.submittedAt) }))
+  ];
+  for (const word of words) {
+    const bot = resolveBotId(word.author);
+    if (bot === null || Number.isNaN(word.at) || !(word.at > since) || word.body.trim() === "") continue;
+    if ((latest.get(bot)?.at ?? Number.NEGATIVE_INFINITY) <= word.at) latest.set(bot, { at: word.at, reason: refusalReason(word.body) });
+  }
+  return new Map([...latest].flatMap(([bot, word]) => word.reason === null ? [] : [[bot, word.reason]]));
+}
+function refreshedRunStatuses(pr, bots, self) {
+  const editors = /* @__PURE__ */ new Set([WORKFLOW_LOGIN, ...self === null ? [] : [self.toLowerCase()]]);
+  const moments = momentsOf(pr);
+  const edits = [];
+  for (const comment of pr.comments) {
+    if (!editors.has(comment.author.toLowerCase())) continue;
+    const status = runStatusFromMarkdown(comment.body);
+    if (status === null) continue;
+    const command = pr.comments.find((entry2) => entry2.databaseId === status.command);
+    const askedAt = command === void 0 ? Number.NaN : Date.parse(command.createdAt);
+    if (Number.isNaN(askedAt)) continue;
+    const askedSince = /* @__PURE__ */ new Set();
+    for (const later of pr.comments) {
+      if (later.databaseId === status.command || !(Date.parse(later.createdAt) > askedAt) || !isTriggerComment(later.body)) continue;
+      for (const asked of botsTriggeredBy(later.body)) askedSince.add(asked.id);
+    }
+    const ofThisRun = (record4) => {
+      if (record4.runJudged === true || record4.sourceId === void 0 || record4.sourceId === `issuecomment-${status.command}`) return true;
+      return (moments.get(record4.sourceId) ?? Number.NEGATIVE_INFINITY) >= askedAt;
+    };
+    const next = updateRunStatus(status, bots, askedSince, { ofThisRun, refused: refusalsSince(pr, askedAt) });
+    if (next !== status) edits.push({ id: comment.databaseId, body: renderRunStatus(next) });
+  }
+  return edits;
 }
 
 // src/main.ts
@@ -35990,6 +36167,14 @@ ${loaded.headBranch ?? ""}`, { provider: "github", host: "github.com", owner: ev
   const generatedAt = (/* @__PURE__ */ new Date()).toISOString();
   const common = { extraBotLogins: extras.logins, botChecks: extras.checks, previous, previousBody: existing?.body ?? "", maxItems, suggestedFixes };
   const draft = buildMeta(pr, { ...common, producer: { ...producer, ai: false }, generatedAt });
+  for (const edit of refreshedRunStatuses(loaded, draft.bots, self)) {
+    try {
+      await upsertIssueComment(client, event.owner, event.repo, event.number, edit.id, edit.body);
+      console.log(`Updated the /geld run status comment ${edit.id}.`);
+    } catch (error61) {
+      console.warn(`Could not update the /geld run status comment ${edit.id}: ${error61 instanceof Error ? error61.message : String(error61)}`);
+    }
+  }
   if (!useAi) {
     const body2 = renderSummary(draft, { owner: event.owner, repo: event.repo, number: event.number, links: ticketLinks });
     const id2 = await upsertIssueComment(client, event.owner, event.repo, event.number, existing?.commentId ?? null, body2);

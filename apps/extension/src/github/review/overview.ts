@@ -10,7 +10,8 @@ import { browser } from 'wxt/browser';
 import { createElement, OWN_UI_ATTRIBUTE } from '../dom';
 import type { CheckRule, GeldSettings } from '@geld/core';
 import { checkRulesOf, compileAuthorRules, digestViewOf, repoFromPathname } from '@geld/core';
-import type { BotComment, BotVerdictRecord, CommentLane, GeldPrMeta, RawCheckRun, ReviewItem, ReviewerState } from '@geld/review';
+import type { BotComment, BotVerdictRecord, CommentLane, GeldPrMeta, RawCheckRun, ReviewItem, ReviewerState, RunStatus } from '@geld/review';
+import { RUN_STATUS_SELECTOR, runStatusFromAttribute, withRunAnswers } from '@geld/review';
 import { botAppAvatar, botById, botTitle, CHECK_PREVIEW_HOST, isCursorAgentId, checkReporterAvatar, clusterComments, commandReply, firstSentence, isOpenStatus, isReviewShaped, isStatusLineComment, isTriggerComment, latestPreviews, latestReports, mergeCheckRuns, parseBotBody, parsePreviews, previewsFromChecks, refusalReason, REPORT_GRACE_MS, reportsFrom, reportsFromChecks, resolveBotId, verdictsFrom, withCheckLogins } from '@geld/review';
 import type { Preview } from '@geld/review';
 import { detectHeadSha } from '../head-sha';
@@ -702,7 +703,22 @@ function readerBotLogins(settings: GeldSettings): readonly string[] {
 }
 
 /** The crawled comments as the bots' verdicts read them (`verdictsFrom`, `botRequestStates`). */
+/** The Geld workflow's reply to a `/geld run` command, read from its carrier on the page, or null (`run-status.ts`). */
+function runStatusOn(entry: CrawledComment): RunStatus | null {
+  if (!entry.author.bot || entry.comment.kind === 'thread') return null;
+  return runStatusFromAttribute(document.getElementById(entry.comment.anchor)?.querySelector(RUN_STATUS_SELECTOR)?.getAttribute('title'));
+}
+
 function botCommentsOf(crawled: Crawled, settings: GeldSettings): readonly BotComment[] {
+  // One `/geld run` naming several bots has one reaction; its status reply says which of them started.
+  const replies = crawled.comments.flatMap((entry) => {
+    const status = runStatusOn(entry);
+    return status === null ? [] : [{ author: entry.author.login, status }];
+  });
+  return withRunAnswers(botCommentsRead(crawled, settings), replies);
+}
+
+function botCommentsRead(crawled: Crawled, settings: GeldSettings): readonly BotComment[] {
   return crawled.comments.map(({ comment, author }) => {
     const bot = author.bot ? resolveBotId(author.login, readerBotLogins(settings)) : null;
     // A review bot's summary: when it was last rewritten says whether a run asked for since has reported into it,
@@ -1003,7 +1019,8 @@ function isStatusLine(entry: CrawledComment): boolean {
 /** A person's requests and bots' run-status lines, which fold without a row (`silentCommentAnchors`). */
 function silentAnchors(meta: GeldPrMeta, crawled: Crawled, settings: GeldSettings): ReadonlySet<string> {
   const opened = new Set(meta.bots.flatMap((bot) => (bot.sourceId === undefined ? [] : [bot.sourceId])));
-  const candidates = crawled.comments.map((entry) => ({ anchor: entry.comment.anchor, bot: entry.author.bot, trigger: !entry.author.bot && isTrigger(entry, settings), statusLine: isStatusLine(entry) }));
+  // The `/geld run` status reply folds like a bot's status line: the bots' pills say the same, kept as current.
+  const candidates = crawled.comments.map((entry) => ({ anchor: entry.comment.anchor, bot: entry.author.bot, trigger: !entry.author.bot && isTrigger(entry, settings), statusLine: isStatusLine(entry) || runStatusOn(entry) !== null }));
   return silentCommentAnchors(candidates, opened);
 }
 

@@ -15,6 +15,7 @@ import { applyAddressedAll } from './addressed';
 import type { Carried } from './consolidate';
 import { applyConsolidation, fixVisible } from './consolidate';
 import { looksLikeSummaryBody, tickedItemIds } from './summary-parse';
+import { runStatusFromMarkdown, withRunAnswers } from './run-status';
 import type { AddressedOutputItem, ConsolidateOutputItem } from './prompts';
 
 export interface RawThreadComment {
@@ -270,12 +271,13 @@ export function buildMeta(pr: RawPullRequest, options: BuildOptions): GeldPrMeta
       return first === undefined ? [] : [{ comment: { author: first.author, body: first.body, anchor: `discussion_r${first.databaseId}`, createdAt: first.createdAt, resolved: thread.isResolved }, at: momentOf(first.author, first.createdAt), rank: 1 }];
     }),
   ];
-  const botComments: BotComment[] = ordered
+  const sorted = ordered
     .sort((a, b) => {
       if (!Number.isNaN(a.at) && !Number.isNaN(b.at) && a.at !== b.at) return a.at - b.at;
       return a.rank - b.rank;
     })
     .map((entry) => entry.comment);
+  const botComments = withRunAnswers(sorted, pr.comments.map((comment) => ({ author: comment.author, status: runStatusFromMarkdown(comment.body) })));
   // The API gives every review thread, so a bot's silence in threads is evidence (`VerdictOptions.complete`).
   const bots = verdictsFrom(pr.checks, botComments, pr.headSha, extra, Date.parse(options.generatedAt) || Date.now(), { complete: true, botChecks: options.botChecks ?? [] });
   const previews = pr.comments.flatMap((comment) => parsePreviews(previewDocFromMarkdown(comment.author, `issuecomment-${comment.databaseId}`, comment.body, comment.createdAt)));

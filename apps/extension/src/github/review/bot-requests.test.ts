@@ -77,6 +77,19 @@ describe('botRequestStates', () => {
     expect(botRequestStates(input({ ...base, botChecks: checkRulesOf(['my-reviewer[bot]: Internal code review']) })).has('custom:my-reviewer[bot]')).toBe(false);
   });
 
+  it('reads each bot of one /geld run command from the workflow\u2019s status reply, past its single reaction', () => {
+    const refused = { ...trigger(T0, '/geld run greptile bugbot'), reactions: [{ login: 'github-actions[bot]', emoji: 'thumbs down' }] };
+    const replied: BotComment = { ...refused, runAnswers: { greptile: 'queued', bugbot: 'failed' } };
+    const bots = [record('greptile', 'greptile-apps[bot]', 'running'), record('bugbot', 'cursor[bot]', 'running')];
+    const without = botRequestStates(input({ comments: [refused], bots, now: T0 + 5_000 }));
+    expect(without.get('greptile')).toEqual({ kind: 'unanswered', reason: 'silent' });
+    const states = botRequestStates(input({ comments: [replied], bots, now: T0 + 5_000 }));
+    expect(states.has('greptile')).toBe(false);
+    expect(states.get('bugbot')).toEqual({ kind: 'unanswered', reason: 'silent' });
+    // Answered by the reply, the command's reactions need no further reading.
+    expect(awaitingReaction([{ ...trigger(T0, '/geld run greptile'), runAnswers: { greptile: 'queued' } }], [])).toEqual([]);
+  });
+
   it('reads the Geld workflow\u2019s answer to a /geld run command, not the bot\u2019s', () => {
     const run = (reactions: BotComment['reactions']): BotComment => ({ ...trigger(T0, '/geld run greptile'), ...(reactions === undefined ? {} : { reactions }) });
     expect(botRequestStates(input({ comments: [run(undefined)], bots: [record('greptile', 'greptile-apps[bot]', 'running')], now: T0 + 30_000 })).get('greptile')).toEqual({ kind: 'starting', until: T0 + REQUEST_ACK_SLOW_MS });
