@@ -33549,9 +33549,9 @@ function verdictsFrom(checks, comments, headSha, readerLogins = [], now = Date.n
         if (viaWorkflow && (workflow === "failed" || workflow === null && !Number.isNaN(at) && now - at > ACK_GRACE_MS)) continue;
         const askedBot = botById(asked.id);
         const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
-        reactionEnded.delete(asked.id);
         const picked = askedBot?.reactions !== void 0 ? answered !== null : reactedBy(comment, asked.id);
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === "reaction" && !picked) continue;
+        reactionEnded.delete(asked.id);
         if (botById(asked.id)?.resolvesThreads !== true) setAside(asked.id);
         const acknowledged = viaWorkflow ? workflow === "queued" : askedBot?.acknowledges === "reaction" && picked;
         statusOnly.set(asked.id, { login: asked.login, anchor: comment.anchor, at: Number.isNaN(at) ? null : at, own: false, acknowledged, askedAt: Number.isNaN(at) ? null : at });

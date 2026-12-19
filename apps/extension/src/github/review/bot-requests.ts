@@ -95,14 +95,17 @@ export function awaitingReaction(comments: readonly BotComment[], extraLogins: r
       if (answers !== undefined && answers.done.length + answers.failed.length > 0) {
         // A bot that says in a reaction how its run ended (a repository's `customBots`): its latest request is read
         // again until it does, as long as a silent run would read running, or, when it never reacted at all, until
-        // its grace to acknowledge ends.
+        // its grace to acknowledge ends. A newer request it has not taken is no run (`verdictsFrom` passes over it
+        // past the grace), so the last one it took and has not yet ended is read too.
         if (ask !== list[list.length - 1]) continue;
         // Read as the verdict reads them (`reactionAnswer`, the bot's login exactly), so a look-alike's reaction
         // does not end the wait for the bot's own.
         const answer = reactionAnswer(ask.comment, bot);
         if (answer !== null && answer.said !== 'running') continue;
-        const waiting = answer === null && bot?.acknowledges === 'reaction' ? ACK_GRACE_MS : STATUS_LINE_STALE_MS;
-        wait(ask, waiting);
+        wait(ask, answer === null && bot?.acknowledges === 'reaction' ? ACK_GRACE_MS : STATUS_LINE_STALE_MS);
+        if (answer !== null || bot?.acknowledges !== 'reaction') continue;
+        const taken = [...list].reverse().find((earlier) => earlier !== ask && reactionAnswer(earlier.comment, bot) !== null);
+        if (taken !== undefined && reactionAnswer(taken.comment, bot)?.said === 'running') wait(taken, STATUS_LINE_STALE_MS);
         continue;
       }
       if (bot?.acknowledges !== 'reaction') continue;

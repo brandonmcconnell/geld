@@ -188,6 +188,23 @@ describe('awaitingReaction', () => {
     }
   });
 
+  it('reads again the request a custom bot took when a newer one has gone unanswered', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: [] } }]);
+    try {
+      const taken: BotComment = { ...trigger(T0, '@my-reviewer review', undefined, 'issuecomment-20'), reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }], reactedBy: ['my-reviewer[bot]'] };
+      const retry = trigger(T0 + 60_000, '@my-reviewer review', undefined, 'issuecomment-21');
+      expect(awaitingReaction([taken, retry], [])).toEqual([
+        { anchor: 'issuecomment-21', at: T0 + 60_000, until: T0 + 60_000 + ACK_GRACE_MS },
+        { anchor: 'issuecomment-20', at: T0, until: T0 + STATUS_LINE_STALE_MS },
+      ]);
+      // Once the taken request says how it ended, nothing before the retry needs reading.
+      const ended: BotComment = { ...taken, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer[bot]', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([ended, retry], [])).toEqual([{ anchor: 'issuecomment-21', at: T0 + 60_000, until: T0 + 60_000 + ACK_GRACE_MS }]);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
   it('reads a comment asking several bots again for as long as the longest of their waits', () => {
     useCustomBots([
       { login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: [] } },

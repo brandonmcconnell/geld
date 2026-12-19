@@ -1692,10 +1692,11 @@ export function verdictsFrom(
         const askedBot = botById(asked.id);
         // A bot whose reactions mean something (a repository's `customBots`) answers in them: read from what each was.
         const answered = viaWorkflow ? null : reactionAnswer(comment, askedBot);
-        reactionEnded.delete(asked.id);
         const picked = askedBot?.reactions !== undefined ? answered !== null : reactedBy(comment, asked.id);
-        // A bot that reacts when it takes a trigger, and has not after the grace: it never saw this one.
+        // A bot that reacts when it takes a trigger, and has not after the grace: it never saw this one, so the run
+        // before it, ended by a reaction or not, still stands.
         if (!viaWorkflow && !Number.isNaN(at) && now - at > ACK_GRACE_MS && askedBot?.acknowledges === 'reaction' && !picked) continue;
+        reactionEnded.delete(asked.id);
         // The threads set aside here are what a refusal brings back. Only a report from the bot clears the
         // stash (below): a second request, or the bot's own "Starting", before any report leaves it the last
         // real run.

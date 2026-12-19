@@ -164,6 +164,13 @@ describe('a custom bot’s reactions on a trigger comment', () => {
     expect(verdictsFrom([], [earlier, ask(['thumbs up'], -30), starting], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
   });
 
+  it('keeps a run its reaction ended over a newer request the bot never took', () => {
+    useCustomBots([REACTING]);
+    const ended = ask(['eyes', 'thumbs up'], -10);
+    const ignored: BotComment = { ...ask([], -5), anchor: 'issuecomment-30' };
+    expect(verdictsFrom([], [earlier, ended, ignored], HEAD, [], T0)[0]).toMatchObject({ verdict: 'clean', sourceId: 'issuecomment-10', runJudged: true });
+  });
+
   it('leaves reactions alone for a bot that names none', () => {
     useCustomBots([MY_REVIEWER]);
     expect(verdictsFrom([], [ask(['confused'])], HEAD, [], T0)[0]).toMatchObject({ verdict: 'running' });
