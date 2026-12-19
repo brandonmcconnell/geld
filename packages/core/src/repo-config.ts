@@ -51,7 +51,41 @@ export interface CustomBotSpec {
   readonly checks: readonly string[];
   /** Comments that ask it to run, the first offered by Request a review and Rerun. */
   readonly triggers: readonly string[];
+  /** The reactions it puts on a trigger comment, by what each says (see {@link CustomBotReactions}). */
+  readonly reactions?: CustomBotReactions;
 }
+
+/**
+ * How a bot answers a trigger comment with reactions, each by GitHub's name for it as the page's tooltips give it
+ * (`thumbs up`, `eyes`, see {@link reactionName}): `running` it took the request, `done` the run is over (what it
+ * posted says how it went, else nothing was found), `failed` the run did not happen or broke.
+ */
+export interface CustomBotReactions {
+  readonly running: readonly string[];
+  readonly done: readonly string[];
+  readonly failed: readonly string[];
+}
+
+/** GitHub's eight reactions, as its tooltips name them ("reacted with thumbs up emoji"), with the spellings a config may use. */
+const REACTION_NAMES: Readonly<Record<string, string>> = {
+  '+1': 'thumbs up', thumbsup: 'thumbs up', thumbs_up: 'thumbs up', 'thumbs up': 'thumbs up', '\u{1F44D}': 'thumbs up',
+  '-1': 'thumbs down', thumbsdown: 'thumbs down', thumbs_down: 'thumbs down', 'thumbs down': 'thumbs down', '\u{1F44E}': 'thumbs down',
+  laugh: 'laugh', smile: 'laugh', '\u{1F604}': 'laugh',
+  hooray: 'hooray', tada: 'hooray', '\u{1F389}': 'hooray',
+  confused: 'confused', '\u{1F615}': 'confused',
+  heart: 'heart', '\u2764\uFE0F': 'heart', '\u2764': 'heart',
+  rocket: 'rocket', '\u{1F680}': 'rocket',
+  eyes: 'eyes', '\u{1F440}': 'eyes',
+};
+
+/** A reaction as GitHub's tooltips name it, from any spelling a config may use (`+1`, `thumbs_up`, the emoji), else null. */
+export function reactionName(value: string): string | null {
+  const key = value.trim().replace(/^:|:$/g, '').toLowerCase();
+  // Own keys only: `constructor` and the rest of Object's are no reaction.
+  return Object.hasOwn(REACTION_NAMES, key) ? (REACTION_NAMES[key] ?? null) : null;
+}
+
+const REACTION_KINDS = ['running', 'done', 'failed'] as const;
 
 /** The part of a settings document a repository is allowed to provide, plus what it declares about itself. */
 export interface RepoConfig extends Pick<GeldSettings, 'categories' | 'groups' | 'categoryPatterns' | 'customCategories'> {
@@ -183,6 +217,7 @@ function checkCustomBots(issues: SettingsIssue[], path: string, value: unknown):
     checkTextList(issues, `${at}.checks`, entry.checks, 'check name');
     checkTextList(issues, `${at}.triggers`, entry.triggers, 'trigger comment');
     if (typeof entry.login === 'string') checkTriggerShapes(issues, `${at}.triggers`, entry.triggers, entry.login.trim().replace(/^@/, ''));
+    checkReactions(issues, `${at}.reactions`, entry.reactions);
   });
 }
 
@@ -208,6 +243,36 @@ function checkTriggerShapes(issues: SettingsIssue[], path: string, value: unknow
     else if (/(^|\s)@[\w-]/.test(rest)) issues.push({ path: at, message: `"${text}" mentions someone besides the bot.` });
     else if (text.length > MAX_TRIGGER_LENGTH) issues.push({ path: at, message: `A trigger comment is at most ${MAX_TRIGGER_LENGTH} characters.` });
   });
+}
+
+/** `reactions`: a mapping of `running`, `done` and `failed` to one of GitHub's reactions or a list of them, each said once. */
+function checkReactions(issues: SettingsIssue[], path: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!isRecord(value)) {
+    issues.push({ path, message: `Expected a mapping of \`running\`, \`done\` and \`failed\` to reactions, got ${describeValue(value)}.` });
+    return;
+  }
+  const said = new Map<string, string>();
+  for (const kind of REACTION_KINDS) {
+    const raw = value[kind];
+    if (raw === undefined) continue;
+    const entries = typeof raw === 'string' ? [raw] : raw;
+    if (!Array.isArray(entries)) {
+      issues.push({ path: `${path}.${kind}`, message: `Expected a reaction or a list of them, got ${describeValue(raw)}.` });
+      continue;
+    }
+    entries.forEach((entry: unknown, index) => {
+      const at = typeof raw === 'string' ? `${path}.${kind}` : `${path}.${kind}[${index}]`;
+      const name = typeof entry === 'string' ? reactionName(entry) : null;
+      if (name === null) {
+        issues.push({ path: at, message: `Expected one of GitHub's reactions (+1, -1, laugh, hooray, confused, heart, rocket, eyes), got ${describeValue(entry)}.` });
+        return;
+      }
+      const earlier = said.get(name);
+      if (earlier !== undefined && earlier !== kind) issues.push({ path: at, message: `"${name}" already means ${earlier}.` });
+      said.set(name, kind);
+    });
+  }
 }
 
 /**
@@ -260,6 +325,13 @@ function textListOf(value: unknown): readonly string[] {
   return entries.flatMap((entry: unknown) => (typeof entry === 'string' && entry.trim() !== '' ? [entry.trim()] : []));
 }
 
+function reactionsOf(value: unknown): CustomBotReactions | null {
+  if (!isRecord(value)) return null;
+  const names = (kind: (typeof REACTION_KINDS)[number]): readonly string[] => [...new Set(textListOf(value[kind]).flatMap((entry) => reactionName(entry) ?? []))];
+  const reactions = { running: names('running'), done: names('done'), failed: names('failed') };
+  return reactions.running.length + reactions.done.length + reactions.failed.length === 0 ? null : reactions;
+}
+
 /** The `customBots` list of a validated document. */
 function customBotsOf(value: Record<string, unknown>): readonly CustomBotSpec[] {
   if (!Array.isArray(value.customBots)) return [];
@@ -269,7 +341,8 @@ function customBotsOf(value: Record<string, unknown>): readonly CustomBotSpec[] 
     const login = entry.login.trim().replace(/^@/, '');
     if (bots.some((bot) => bot.login.toLowerCase() === login.toLowerCase())) continue;
     const name = typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name.trim() : null;
-    bots.push({ login, ...(name === null ? {} : { name }), checks: textListOf(entry.checks), triggers: textListOf(entry.triggers) });
+    const reactions = reactionsOf(entry.reactions);
+    bots.push({ login, ...(name === null ? {} : { name }), checks: textListOf(entry.checks), triggers: textListOf(entry.triggers), ...(reactions === null ? {} : { reactions }) });
   }
   return bots;
 }

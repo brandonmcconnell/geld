@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher } from './matcher';
-import { applyRepoConfig, applyRepoConfigs, declaredCustomBots, declaredReviewBots, describeRepoConfig, generatedConfigFrom, isEmptyRepoConfig, linguistGeneratedPatterns, parseRepoConfig, repoResolvesOnFix } from './repo-config';
+import { applyRepoConfig, applyRepoConfigs, declaredCustomBots, declaredReviewBots, reactionName, describeRepoConfig, generatedConfigFrom, isEmptyRepoConfig, linguistGeneratedPatterns, parseRepoConfig, repoResolvesOnFix } from './repo-config';
 import { DEFAULT_SETTINGS } from './settings';
 
 describe('parseRepoConfig', () => {
@@ -236,5 +236,44 @@ customBots:
       { login: 'Shared[bot]', checks: ['Repo check'], triggers: [] },
       { login: 'org-only[bot]', checks: [], triggers: [] },
     ]);
+  });
+});
+
+describe('customBots reactions', () => {
+  it('reads what each reaction says, in GitHub\u2019s names whatever the spelling', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - login: my-reviewer[bot]
+    reactions:
+      running: eyes
+      done: ["+1", ":tada:"]
+      failed: \u{1F615}
+`);
+    expect(result.ok && result.config.customBots[0]?.reactions).toEqual({ running: ['eyes'], done: ['thumbs up', 'hooray'], failed: ['confused'] });
+    expect(['+1', 'thumbs_up', 'THUMBSUP', '\u{1F44D}', 'thumbs up'].map(reactionName)).toEqual(Array(5).fill('thumbs up'));
+    expect(reactionName('sparkles')).toBeNull();
+    // Object's own names are no reaction.
+    expect(['constructor', 'toString', '__proto__', 'hasOwnProperty'].map(reactionName)).toEqual([null, null, null, null]);
+    expect(parseRepoConfig('customBots:\n  - login: a[bot]\n    reactions:\n      done: constructor\n').ok).toBe(false);
+  });
+
+  it('points at a reaction GitHub does not have, and at one given two meanings', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - login: my-reviewer[bot]
+    reactions:
+      running: [eyes, sparkles]
+      done: eyes
+      failed: 3
+`);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.path)).toEqual(['customBots[0].reactions.running[1]', 'customBots[0].reactions.done', 'customBots[0].reactions.failed']);
+    expect(parseRepoConfig('customBots:\n  - login: a[bot]\n    reactions: eyes\n').ok).toBe(false);
+  });
+
+  it('leaves a bot with no reactions without the key', () => {
+    const result = parseRepoConfig('customBots:\n  - login: a[bot]\n    reactions: {}\n');
+    expect(result.ok && result.config.customBots[0]).toEqual({ login: 'a[bot]', checks: [], triggers: [] });
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkRulesOf } from '@geld/core';
 import type { BotComment, BotVerdictRecord, RawCheckRun } from '@geld/review';
 import type { BotRequestClick, BotRequestInput } from './bot-requests';
-import { ACK_GRACE_MS } from '@geld/review';
+import { ACK_GRACE_MS, STATUS_LINE_STALE_MS, useCustomBots } from '@geld/review';
 import { awaitingReaction, botRequestStates, nextRequestDeadline, REQUEST_ACK_MS, REQUEST_ACK_SLOW_MS, withBotRequests } from './bot-requests';
 
 const T0 = Date.parse('2026-11-04T10:00:00Z');
@@ -100,6 +100,23 @@ describe('botRequestStates', () => {
     expect(botRequestStates(input({ comments: [trigger(T0, '@greptileai')], bots: [record('greptile', 'greptile-apps[bot]', 'running')], now: T0 + 10 * 60_000 })).get('greptile')).toEqual({ kind: 'unanswered', reason: 'silent' });
   });
 
+  it('takes only a custom bot’s own sign as it taking the request, not a look-alike’s reaction or comment', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: [], failed: [] } }]);
+    try {
+      const id = 'custom:my-reviewer[bot]';
+      const ask = trigger(T0, '@my-reviewer review');
+      const bots = [record(id, 'my-reviewer[bot]', 'running')];
+      const now = T0 + REQUEST_ACK_MS + 1_000;
+      const lookalike: BotComment = { ...ask, reactedBy: ['my-reviewer'], reactions: [{ login: 'my-reviewer', emoji: 'eyes' }] };
+      const spoke: BotComment = { author: 'my-reviewer', body: 'On it.', anchor: 'issuecomment-9', createdAt: iso(T0 + 5_000) };
+      expect(botRequestStates(input({ comments: [lookalike, spoke], bots, now })).get(id)).toEqual({ kind: 'unanswered', reason: 'silent' });
+      const own: BotComment = { ...ask, reactedBy: ['my-reviewer[bot]'], reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }] };
+      expect(botRequestStates(input({ comments: [own], bots, now })).has(id)).toBe(false);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
   it('reads the Geld workflow\u2019s answer to a /geld run command, not the bot\u2019s', () => {
     const run = (reactions: BotComment['reactions']): BotComment => ({ ...trigger(T0, '/geld run greptile'), ...(reactions === undefined ? {} : { reactions }) });
     expect(botRequestStates(input({ comments: [run(undefined)], bots: [record('greptile', 'greptile-apps[bot]', 'running')], now: T0 + 30_000 })).get('greptile')).toEqual({ kind: 'starting', until: T0 + REQUEST_ACK_SLOW_MS });
@@ -150,6 +167,72 @@ describe('awaitingReaction', () => {
 
   it('leaves out bots that start silently', () => {
     expect(awaitingReaction([trigger(T0, 'bugbot run')], [])).toEqual([]);
+  });
+
+  it('reads a custom bot’s latest request again until its reaction says how the run ended', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: ['confused'] } }]);
+    try {
+      const older = trigger(T0 - 60_000, '@my-reviewer review', undefined, 'issuecomment-5');
+      const ask = trigger(T0, '@my-reviewer review', undefined, 'issuecomment-6');
+      // Not reacted to yet: only its grace to acknowledge, and only the latest request.
+      expect(awaitingReaction([older, ask], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + ACK_GRACE_MS }]);
+      const taken: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }] };
+      expect(awaitingReaction([older, taken], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
+      const done: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer[bot]', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([older, done], [])).toEqual([]);
+      // A look-alike account's "done" does not end the wait for the bot's own.
+      const lookalike: BotComment = { ...ask, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([older, lookalike], [])).toEqual([{ anchor: 'issuecomment-6', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
+  it('reads again the request a custom bot took when a newer one has gone unanswered', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: [] } }]);
+    try {
+      const taken: BotComment = { ...trigger(T0, '@my-reviewer review', undefined, 'issuecomment-20'), reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }], reactedBy: ['my-reviewer[bot]'] };
+      const retry = trigger(T0 + 60_000, '@my-reviewer review', undefined, 'issuecomment-21');
+      expect(awaitingReaction([taken, retry], [])).toEqual([
+        { anchor: 'issuecomment-21', at: T0 + 60_000, until: T0 + 60_000 + ACK_GRACE_MS },
+        { anchor: 'issuecomment-20', at: T0, until: T0 + STATUS_LINE_STALE_MS },
+      ]);
+      // Once the taken request says how it ended, nothing before the retry needs reading.
+      const ended: BotComment = { ...taken, reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }, { login: 'my-reviewer[bot]', emoji: 'thumbs up' }] };
+      expect(awaitingReaction([ended, retry], [])).toEqual([{ anchor: 'issuecomment-21', at: T0 + 60_000, until: T0 + 60_000 + ACK_GRACE_MS }]);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
+  it('reads a comment asking several bots again for as long as the longest of their waits', () => {
+    useCustomBots([
+      { login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: ['thumbs up'], failed: [] } },
+      { login: 'second-look[bot]', checks: [], triggers: ['@second-look review'], reactions: { running: ['eyes'], done: [], failed: [] } },
+    ]);
+    try {
+      // My Reviewer took it and has not said how it went (a long wait), Second Look has not reacted at all (a short one).
+      const both: BotComment = { ...trigger(T0, '@my-reviewer review @second-look review', undefined, 'issuecomment-8'), reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }], reactedBy: ['my-reviewer[bot]'] };
+      expect(awaitingReaction([both], [])).toEqual([{ anchor: 'issuecomment-8', at: T0, until: T0 + STATUS_LINE_STALE_MS }]);
+    } finally {
+      useCustomBots([]);
+    }
+  });
+
+  it('waits on a custom bot that only says it took the request until the bot itself does, not a look-alike', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: [], triggers: ['@my-reviewer review'], reactions: { running: ['eyes'], done: [], failed: [] } }]);
+    try {
+      const ask = trigger(T0, '@my-reviewer review', undefined, 'issuecomment-7');
+      const lookalike: BotComment = { ...ask, reactedBy: ['my-reviewer'], reactions: [{ login: 'my-reviewer', emoji: 'eyes' }] };
+      expect(awaitingReaction([lookalike], [])).toEqual([{ anchor: 'issuecomment-7', at: T0, until: T0 + ACK_GRACE_MS }]);
+      // Its own reaction, but not the one it names for taking a request, is no answer either.
+      const other: BotComment = { ...ask, reactedBy: ['my-reviewer[bot]'], reactions: [{ login: 'my-reviewer[bot]', emoji: 'heart' }] };
+      expect(awaitingReaction([other], [])).toHaveLength(1);
+      const own: BotComment = { ...ask, reactedBy: ['my-reviewer[bot]'], reactions: [{ login: 'my-reviewer[bot]', emoji: 'eyes' }] };
+      expect(awaitingReaction([own], [])).toEqual([]);
+    } finally {
+      useCustomBots([]);
+    }
   });
 
   it('waits on the Geld workflow’s answer to a /geld run command, once per comment, until it reacts', () => {
