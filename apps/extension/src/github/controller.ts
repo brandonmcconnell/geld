@@ -1,6 +1,6 @@
 import { applyTrackerLinks,removeTrackerLinks } from './tracker-links';
 import { applyAttachmentLightbox, removeAttachmentLightbox } from './attachment-lightbox';
-import { applyRelatedLinks, removeRelatedLinks } from './related-links';
+import { applyRelatedLinks, reassertRelatedLinks, relatedLinksDrawn, removeRelatedLinks } from './related-links';
 import type { Catalog, HiddenCategory } from '@geld/core';
 import { BUNDLED_CATALOG, CATEGORY_IDS, hidCounterFor, isAutoViewed, testSyntaxesFrom } from '@geld/core';
 import type { TestSyntax } from '@geld/core';
@@ -498,6 +498,8 @@ export class GeldController {
   }
 
   private onMutations(records: MutationRecord[]): void {
+    // First, since a batch that only took Geld's sidebar sections away is otherwise ignored: they are back before paint.
+    if (!document.hidden && relatedLinksDrawn() && this.settings.relatedLinks && this.mayDressPage()) guard('content:related-links-now', reassertRelatedLinks);
     if (isIgnorableMutation(records)) return;
     perfCount('batches');
     // Nobody is looking: no DOM reads either; the catch-up pass on return reads everything once.

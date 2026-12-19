@@ -18,7 +18,7 @@ vi.mock('./page-fetch', () => ({
   },
 }));
 
-import { applyRelatedLinks, assigneesSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
+import { applyRelatedLinks, reassertRelatedLinks, sidebarSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
 
 // mintlify/mint#14542's footer as GitHub renders it, after the author's own words.
 const DESCRIPTION =
@@ -139,7 +139,7 @@ describe('related links in the sidebar', () => {
 
   it('stands under Reviewers on the Overview page in GitHub’s SidebarSection shape, and not in its picker', () => {
     document.body.innerHTML = DESCRIPTION + overviewSidebar;
-    expect(assigneesSections().map((section) => section.getAttribute('aria-label'))).toEqual(['Assignees']);
+    expect(sidebarSections().map((section) => section.getAttribute('aria-label'))).toEqual(['Assignees']);
     applyRelatedLinks(true);
     const sections = document.querySelectorAll<HTMLElement>('.geld-related');
     expect(sections).toHaveLength(1);
@@ -196,7 +196,7 @@ describe('related links in the sidebar', () => {
 
   it('takes the shape of another sidebar’s sections', () => {
     document.body.innerHTML = DESCRIPTION + reactSidebar;
-    expect(assigneesSections()[0]?.textContent).toContain('No one');
+    expect(sidebarSections()[0]?.textContent).toContain('No one');
     applyRelatedLinks(true);
     const section = document.querySelector('.geld-related');
     expect(section?.tagName).toBe('SECTION');
@@ -219,7 +219,108 @@ describe('related links in the sidebar', () => {
     expect(document.querySelector('.geld-related')).toBeNull();
   });
 
-  it('draws nothing without links or without an Assignees section', () => {
+  it('stays put when Refined GitHub prunes the sidebar, Assignees and all (geld#712)', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar();
+    applyRelatedLinks(true);
+    const drawn = document.querySelector('.geld-related');
+    // clean-conversation-sidebar, for a reader who cannot edit: the empty Assignees item goes, the empty Labels item
+    // keeps only its body, and the empty Projects and Milestone items go.
+    const items = [...document.querySelectorAll('#partial-discussion-sidebar > .discussion-sidebar-item')];
+    const named = (name: string): Element | undefined => items.find((item) => item.textContent?.includes(name));
+    named('Assignees')?.remove();
+    named('Labels')?.querySelector('.discussion-sidebar-heading')?.remove();
+    named('Projects')?.remove();
+    named('Milestone')?.remove();
+    // Its pr-reviews link writes after the Reviewers title.
+    named('Reviewers')?.querySelector('.discussion-sidebar-heading')?.append(' – review now');
+    applyRelatedLinks(true);
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    expect(document.querySelector('.geld-related')).toBe(drawn);
+    expect(drawn?.previousElementSibling?.textContent).toContain('Reviewers');
+    // Only Reviewers left with a title: still one of GitHub's sidebar items, so still the sidebar.
+    named('Labels')?.remove();
+    applyRelatedLinks(true);
+    expect(document.querySelector('.geld-related')).toBe(drawn);
+  });
+
+  it('stands under Reviewers in a sidebar Refined GitHub pruned before the first draw', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar();
+    const items = [...document.querySelectorAll('#partial-discussion-sidebar > .discussion-sidebar-item')];
+    const named = (name: string): Element | undefined => items.find((item) => item.textContent?.includes(name));
+    named('Assignees')?.remove();
+    named('Labels')?.querySelector('.discussion-sidebar-heading')?.remove();
+    named('Projects')?.remove();
+    named('Milestone')?.remove();
+    named('Reviewers')?.querySelector('.discussion-sidebar-heading')?.append(' – review now');
+    applyRelatedLinks(true);
+    const sections = document.querySelectorAll('.geld-related');
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('puts the same sections back before paint when something else takes them out of the sidebar', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    expect(drawn).toHaveLength(1);
+    for (const section of drawn) section.remove();
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+    // Moved away from Reviewers (a node slipped in between): back right after it.
+    drawn[0]?.parentElement?.append(...drawn);
+    reassertRelatedLinks();
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('puts the sections back in the same sidebar when their template went with them (Refined GitHub pruning Assignees)', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    const sidebar = document.getElementById('partial-discussion-sidebar');
+    [...(sidebar?.children ?? [])].find((item) => item.textContent?.includes('Assignees'))?.remove();
+    for (const section of drawn) section.remove();
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.parentElement).toBe(sidebar);
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('puts back nothing once the page is another pull request, whose links only a pass reads', () => {
+    history.replaceState(null, '', '/acme/web/pull/7');
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    history.replaceState(null, '', '/acme/web/pull/8');
+    document.getElementById('partial-discussion-sidebar')?.replaceWith(document.createRange().createContextualFragment(railsSidebar(true)));
+    reassertRelatedLinks();
+    expect(document.querySelector('.geld-related')).toBeNull();
+  });
+
+  it('moves the same sections into a sidebar GitHub replaced whole, and writes nothing while they stand', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    // A copy of the sidebar, ours included, as a clone would carry it: only the drawn sections stand in the new one.
+    const sidebar = document.getElementById('partial-discussion-sidebar');
+    sidebar?.replaceWith(sidebar.cloneNode(true));
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.closest('#partial-discussion-sidebar')).toBe(document.getElementById('partial-discussion-sidebar'));
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((batch) => records.push(...batch));
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    reassertRelatedLinks();
+    applyRelatedLinks(true);
+    records.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(records).toHaveLength(0);
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+  });
+
+  it('draws nothing without links or without a sidebar', () => {
     document.body.innerHTML = railsSidebar();
     applyRelatedLinks(true);
     expect(document.querySelector('.geld-related')).toBeNull();
