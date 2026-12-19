@@ -1,8 +1,9 @@
+import { parseImportDiff } from '@geld/core/import-diff';
 import { isTrackerStatusRequest,readTrackerStatuses } from '../src/lib/tracker-service';
 import { browser } from 'wxt/browser';
 import { storage } from 'wxt/utils/storage';
 import { defineBackground } from 'wxt/utils/define-background';
-import { aiGatewayLabel, errorReportFrom, parseUnifiedDiff } from '@geld/core';
+import { aiGatewayLabel, errorReportFrom } from '@geld/core';
 import type { Refusal } from '@geld/review';
 import { refusalReport, vocabularyOf } from '@geld/review';
 import { completeChat, decisionModelsPath, evaluateDecision, listModels, servesDecisions, TYPESAFE_API } from '@geld/review';
@@ -270,7 +271,7 @@ function writeCache(url: string, response: FetchDiffResponse): void {
  * the extension's host permissions. Cookies are included so private
  * repositories work for signed-in users.
  */
-async function fetchDiff(url: string, priority: DiffPriority, sha: string | null): Promise<FetchDiffResponse> {
+async function fetchDiff(url: string, priority: DiffPriority, sha: string | null, includeImportContext: boolean): Promise<FetchDiffResponse> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -284,7 +285,8 @@ async function fetchDiff(url: string, priority: DiffPriority, sha: string | null
   const subject = diagnosticSubject(parsed.toString()) ?? undefined;
   // A pull request's `.diff` URL serves whatever its head is now: an answer kept by URL alone was handed out for the
   // next head after a push, and the page stored it on disk under that head's key, where it is never asked again.
-  const memoryKey = sha === null ? parsed.toString() : `${parsed.toString()}@${sha.toLowerCase()}`;
+  const revisionKey = sha === null ? parsed.toString() : `${parsed.toString()}@${sha.toLowerCase()}`;
+  const memoryKey = includeImportContext ? revisionKey + '@imports' : revisionKey;
   const cached = readCache(memoryKey);
   if (cached !== null) {
     recordDiagnostic({ kind: 'fetch', subject, outcome: cached.ok ? 'memory-hit' : `memory-hit:${cached.reason}` });
@@ -292,7 +294,7 @@ async function fetchDiff(url: string, priority: DiffPriority, sha: string | null
   }
   // A diff this worker already found too large stays too large for that head: answer from memory rather than
   // download the limit again on every pass. Session storage outlives the worker.
-  if (await knownTooLarge(memoryKey)) {
+  if (await knownTooLarge(revisionKey)) {
     recordDiagnostic({ kind: 'fetch', subject, outcome: 'memory-hit:too-large' });
     return { ok: false, reason: 'too-large' };
   }
@@ -348,7 +350,7 @@ async function fetchDiff(url: string, priority: DiffPriority, sha: string | null
           // error page served as 200.
           result = { ok: false, reason: looksLikeSignInPage(text) ? 'signed-out' : 'not-a-diff' };
         } else {
-          result = { ok: true, files: parseUnifiedDiff(text) };
+          result = { ok: true, files: parseImportDiff(text, { includeImportContext }) };
           await recordSuccess();
         }
       }
@@ -375,7 +377,7 @@ async function fetchDiff(url: string, priority: DiffPriority, sha: string | null
   if (result.ok || result.reason === 'too-large' || (result.reason.startsWith('http-4') && result.reason !== 'http-404')) {
     writeCache(memoryKey, result);
   }
-  if (!result.ok && result.reason === 'too-large') await rememberTooLarge(memoryKey);
+  if (!result.ok && result.reason === 'too-large') await rememberTooLarge(revisionKey);
   return result;
 }
 
@@ -687,7 +689,7 @@ export default defineBackground(() => {
       return true;
     }
     if (!isFetchDiffRequest(message)) return undefined;
-    void fetchDiff(message.url, message.priority ?? 'background', message.sha ?? null).then(sendResponse);
+    void fetchDiff(message.url, message.priority ?? 'background', message.sha ?? null, message.priority === 'page' && message.includeImportContext === true).then(sendResponse);
     // Returning true keeps the message channel open for the async response.
     return true;
   });

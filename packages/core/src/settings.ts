@@ -60,6 +60,7 @@ export interface GeldSettings {
    * them on click. Header counts exclude those lines.
    */
   readonly hideCommentLines: boolean;
+  readonly hideImportLines: boolean;
   /**
    * In test files, fold each test's body under its declaration line, so the diff reads as the titles that were
    * added, removed, renamed or changed; a fold opens to the full source.
@@ -279,6 +280,7 @@ export const DEFAULT_SETTINGS: GeldSettings = {
   groupHidden: true,
   expandedByDefault: false,
   hideCommentLines: false,
+  hideImportLines: false,
   testOutline: true,
   testSyntaxes: [],
   hideLargeDiffs: false,
@@ -545,6 +547,7 @@ export function normalizeSettings(value: unknown): GeldSettings {
     groupHidden: bool(record, 'groupHidden', DEFAULT_SETTINGS.groupHidden),
     expandedByDefault: bool(record, 'expandedByDefault', DEFAULT_SETTINGS.expandedByDefault),
     hideCommentLines: bool(record, 'hideCommentLines', DEFAULT_SETTINGS.hideCommentLines),
+    hideImportLines: bool(record, 'hideImportLines', DEFAULT_SETTINGS.hideImportLines),
     testOutline: bool(record, 'testOutline', DEFAULT_SETTINGS.testOutline),
     testSyntaxes: isStringArray(record.testSyntaxes) ? record.testSyntaxes : DEFAULT_SETTINGS.testSyntaxes,
     hideLargeDiffs: bool(record, 'hideLargeDiffs', DEFAULT_SETTINGS.hideLargeDiffs),

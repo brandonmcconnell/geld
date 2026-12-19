@@ -1306,7 +1306,7 @@ var CHANGE_KIND_IDS, LARGE_CHANGE_LINES;
 var init_change_kinds = __esm({
   "../../packages/core/src/change-kinds.ts"() {
     "use strict";
-    CHANGE_KIND_IDS = ["renames", "modes", "binary", "deleted", "whitespace", "comments", "large"];
+    CHANGE_KIND_IDS = ["renames", "modes", "binary", "deleted", "whitespace", "comments", "imports", "large"];
     LARGE_CHANGE_LINES = 1e3;
   }
 });
@@ -2184,13 +2184,23 @@ function unescapeGitPath(text) {
     return char;
   });
 }
-function parseUnifiedDiff(diffText) {
+function parseUnifiedDiff(diffText, imports) {
   const files = [];
   let current = null;
   let inHunk = false;
   const closeHunk = () => {
     if (current === null || current.hunkOld.length === 0 && current.hunkNew.length === 0) return;
-    const kept = commonLines(current.hunkOld, current.hunkNew);
+    const file2 = current;
+    const old = file2.oldSide?.at(-1);
+    const next = file2.newSide?.at(-1);
+    const oldStart = file2.oldLine - file2.hunkOld.length;
+    const newStart = file2.newLine - file2.hunkNew.length;
+    const oldComments = old ? null : new Set(file2.commentRemoved.slice(file2.hunkCommentRemoved));
+    const newComments = next ? null : new Set(file2.commentAdded.slice(file2.hunkCommentAdded));
+    const kept = commonLines(file2.hunkOld, file2.hunkNew, old || next || oldComments?.size || newComments?.size ? (i, j) => {
+      if (old?.changed.has(i) || oldComments?.has(oldStart + i)) file2.whitespaceRemoved.push(oldStart + i);
+      if (next?.changed.has(j) || newComments?.has(newStart + j)) file2.whitespaceAdded.push(newStart + j);
+    } : void 0);
     current.wsAdditions += current.hunkNew.length - kept;
     current.wsDeletions += current.hunkOld.length - kept;
     current.hunkOld = [];
@@ -2210,15 +2220,28 @@ function parseUnifiedDiff(diffText) {
       const status = current.deleted ? "deleted" : current.created ? "added" : current.renamed ? "renamed" : "modified";
       let stats = { path: current.path, additions: current.additions, deletions: current.deletions, status };
       if (kinds.length > 0) stats = { ...stats, kinds };
-      if (commentCount > 0 && commentCount <= MAX_COMMENT_LINES) stats = { ...stats, commentLines: { added: current.commentAdded, removed: current.commentRemoved } };
-      if (current.oldSide !== null && current.newSide !== null && current.deletions > 0) {
-        const path = current.path;
-        const named = (hunks) => hunks.flatMap((hunk) => importSpecifiers(path, hunk.join("\n")));
-        const kept = new Set(named(current.newSide));
-        const removedImports = [...new Set(named(current.oldSide))].filter((specifier) => !kept.has(specifier));
-        if (removedImports.length > 0) stats = { ...stats, removedImports };
+      if (commentCount > 0 && commentCount <= MAX_FOLDABLE_LINES) stats = { ...stats, commentLines: { added: current.commentAdded, removed: current.commentRemoved } };
+      if (current.oldSide !== null && current.newSide !== null) {
+        const { path, oldPath } = current;
+        if (current.deletions > 0 && canReadImports(path)) {
+          const named = (hunks) => hunks.flatMap(({ lines: lines2 }) => importSpecifiers(path, lines2.join("\n")));
+          const kept = new Set(named(current.newSide));
+          const removedImports = [...new Set(named(current.oldSide))].filter((specifier) => !kept.has(specifier));
+          if (removedImports.length > 0) stats = { ...stats, removedImports };
+        }
+        if (imports) stats = imports.classify(stats, oldPath, current.oldSide, current.newSide, current.blob, current.commentAdded, current.commentRemoved);
       }
       if (!current.binary && (current.wsAdditions !== current.additions || current.wsDeletions !== current.deletions)) {
+        if (stats.needsImportContext || stats.importLines || stats.commentLines) {
+          const keep = (whitespace, imports2 = [], comments = []) => {
+            if (stats.needsImportContext) return whitespace;
+            const candidates = /* @__PURE__ */ new Set([...imports2, ...comments]);
+            return whitespace.filter((line) => candidates.has(line));
+          };
+          const added = keep(current.whitespaceAdded, stats.importLines?.added, stats.commentLines?.added);
+          const removed = keep(current.whitespaceRemoved, stats.importLines?.removed, stats.commentLines?.removed);
+          if (added.length || removed.length) stats = { ...stats, whitespaceLines: { added, removed } };
+        }
         stats = { ...stats, ignoringWhitespace: { additions: current.wsAdditions, deletions: current.wsDeletions } };
       }
       files.push(stats);
@@ -2229,10 +2252,14 @@ function parseUnifiedDiff(diffText) {
     if (line.startsWith("diff --git ")) {
       flush();
       const path = pathFromGitHeader(line);
+      const oldPath = pathFromGitHeader(line, "old") ?? path;
+      const readImports = [path, oldPath].some((p) => p !== null && (canReadImports(p) || imports?.supports(p)));
       current = path === null ? null : {
         path,
+        oldPath: oldPath ?? path,
         additions: 0,
         deletions: 0,
+        blob: "",
         renamed: false,
         modeChanged: false,
         deleted: false,
@@ -2248,10 +2275,14 @@ function parseUnifiedDiff(diffText) {
         newState: newCommentScanState(),
         commentAdded: [],
         commentRemoved: [],
-        oldSide: canReadImports(path) ? [] : null,
-        newSide: canReadImports(path) ? [] : null,
+        oldSide: readImports ? [] : null,
+        newSide: readImports ? [] : null,
         hunkOld: [],
         hunkNew: [],
+        hunkCommentAdded: 0,
+        hunkCommentRemoved: 0,
+        whitespaceAdded: [],
+        whitespaceRemoved: [],
         wsAdditions: 0,
         wsDeletions: 0
       };
@@ -2263,22 +2294,27 @@ function parseUnifiedDiff(diffText) {
       closeHunk();
       inHunk = true;
       current.hunks += 1;
-      current.oldSide?.push([]);
-      current.newSide?.push([]);
+      current.hunkCommentAdded = current.commentAdded.length;
+      current.hunkCommentRemoved = current.commentRemoved.length;
       const header = HUNK_HEADER.exec(line);
       current.oldLine = Number(header?.[1] ?? 1);
       current.newLine = Number(header?.[2] ?? 1);
+      current.oldSide?.push({ start: current.oldLine, lines: [], changed: /* @__PURE__ */ new Set() });
+      current.newSide?.push({ start: current.newLine + (header?.[3] === "0" ? 1 : 0), lines: [], changed: /* @__PURE__ */ new Set() });
       current.oldState = newCommentScanState();
       current.newState = newCommentScanState();
       continue;
     }
     if (!inHunk) {
+      if (line.startsWith("index ")) current.blob = /^index [0-9a-f]+\.\.([0-9a-f]{7,40})\b/.exec(line)?.[1] ?? "";
       if (line.startsWith("rename to ")) {
         current.path = line.slice("rename to ".length);
         current.renamed = true;
         current.syntax = commentSyntaxFor(current.path);
-      } else if (line.startsWith("rename from ")) current.renamed = true;
-      else if (line.startsWith("old mode ") || line.startsWith("new mode ")) current.modeChanged = true;
+      } else if (line.startsWith("rename from ")) {
+        current.oldPath = line.slice("rename from ".length);
+        current.renamed = true;
+      } else if (line.startsWith("old mode ") || line.startsWith("new mode ")) current.modeChanged = true;
       else if (line.startsWith("deleted file mode ")) current.deleted = true;
       else if (line.startsWith("new file mode ")) current.created = true;
       else if (line.startsWith("Binary files ") || line === "GIT binary patch") current.binary = true;
@@ -2289,7 +2325,11 @@ function parseUnifiedDiff(diffText) {
       const text = line.slice(1);
       current.added.push(text.replace(WHITESPACE, ""));
       current.hunkNew.push(text.replace(WHITESPACE, ""));
-      current.newSide?.at(-1)?.push(text);
+      const side = current.newSide?.at(-1);
+      if (side !== void 0) {
+        side.changed.add(side.lines.length);
+        side.lines.push(text);
+      }
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.newState)) current.commentAdded.push(current.newLine);
       current.newLine += 1;
     } else if (line.startsWith("-")) {
@@ -2297,7 +2337,11 @@ function parseUnifiedDiff(diffText) {
       const text = line.slice(1);
       current.removed.push(text.replace(WHITESPACE, ""));
       current.hunkOld.push(text.replace(WHITESPACE, ""));
-      current.oldSide?.at(-1)?.push(text);
+      const side = current.oldSide?.at(-1);
+      if (side !== void 0) {
+        side.changed.add(side.lines.length);
+        side.lines.push(text);
+      }
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.oldState)) current.commentRemoved.push(current.oldLine);
       current.oldLine += 1;
     } else if (line.startsWith(" ") || line === "") {
@@ -2305,8 +2349,8 @@ function parseUnifiedDiff(diffText) {
       const stripped = text.replace(WHITESPACE, "");
       current.hunkOld.push(stripped);
       current.hunkNew.push(stripped);
-      current.oldSide?.at(-1)?.push(text);
-      current.newSide?.at(-1)?.push(text);
+      current.oldSide?.at(-1)?.lines.push(text);
+      current.newSide?.at(-1)?.lines.push(text);
       if (current.syntax !== null) {
         isCommentOnlyLine(text, current.syntax, current.oldState);
         isCommentOnlyLine(text, current.syntax, current.newState);
@@ -2318,45 +2362,66 @@ function parseUnifiedDiff(diffText) {
   flush();
   return files;
 }
-function commonLines(old, next) {
+function commonLines(old, next, match) {
   let start = 0;
   while (start < old.length && start < next.length && old[start] === next[start]) start += 1;
   let end = 0;
   while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+  if (match) {
+    for (let i = 0; i < start; i++) match(i, i);
+    for (let i = 1; i <= end; i++) match(old.length - i, next.length - i);
+  }
   const a = old.slice(start, old.length - end);
   const b = next.slice(start, next.length - end);
   if (a.length === 0 || b.length === 0) return start + end;
   if (a.length * b.length > MAX_LCS_CELLS) {
     const left = /* @__PURE__ */ new Map();
-    for (const line of a) left.set(line, (left.get(line) ?? 0) + 1);
+    for (let i = a.length - 1; i >= 0; i--) {
+      const line = a[i];
+      const positions = left.get(line);
+      if (positions) positions.push(i);
+      else left.set(line, [i]);
+    }
     let matched = 0;
-    for (const line of b) {
-      const count = left.get(line) ?? 0;
-      if (count === 0) continue;
-      left.set(line, count - 1);
+    for (const [j, line] of b.entries()) {
+      const i = left.get(line)?.pop();
+      if (i === void 0) continue;
+      match?.(start + i, start + j);
       matched += 1;
     }
     return start + end + matched;
   }
+  const directions = match ? new Uint8Array(a.length * b.length) : null;
   let previous = new Uint32Array(b.length + 1);
   let row = new Uint32Array(b.length + 1);
   for (let i = 1; i <= a.length; i += 1) {
     for (let j = 1; j <= b.length; j += 1) {
-      row[j] = a[i - 1] === b[j - 1] ? (previous[j - 1] ?? 0) + 1 : Math.max(previous[j] ?? 0, row[j - 1] ?? 0);
+      const equal = a[i - 1] === b[j - 1];
+      if (directions) directions[(i - 1) * b.length + j - 1] = equal ? 0 : previous[j] >= row[j - 1] ? 1 : 2;
+      row[j] = equal ? (previous[j - 1] ?? 0) + 1 : Math.max(previous[j] ?? 0, row[j - 1] ?? 0);
     }
     [previous, row] = [row, previous];
   }
+  if (directions && match) {
+    let i = a.length, j = b.length;
+    while (i && j) {
+      const direction = directions[(i - 1) * b.length + j - 1];
+      if (direction === 0) match(start + --i, start + --j);
+      else if (direction === 1) i--;
+      else j--;
+    }
+  }
   return start + end + (previous[b.length] ?? 0);
 }
-var DIFF_PARSE_VERSION, MAX_COMMENT_LINES, HUNK_HEADER, WHITESPACE, MAX_LCS_CELLS;
+var DIFF_PARSE_VERSION, MAX_FOLDABLE_LINES, HUNK_HEADER, WHITESPACE, MAX_LCS_CELLS;
 var init_diff_parse = __esm({
   "../../packages/core/src/diff-parse.ts"() {
     "use strict";
     init_comment_lines();
     init_file_flow();
-    DIFF_PARSE_VERSION = 2;
-    MAX_COMMENT_LINES = 2e3;
-    HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+    DIFF_PARSE_VERSION = 7;
+    MAX_FOLDABLE_LINES = 2e3;
+    HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
     WHITESPACE = /\s+/g;
     MAX_LCS_CELLS = 4e6;
   }
@@ -2825,6 +2890,7 @@ function normalizeSettings(value) {
     groupHidden: bool(record4, "groupHidden", DEFAULT_SETTINGS.groupHidden),
     expandedByDefault: bool(record4, "expandedByDefault", DEFAULT_SETTINGS.expandedByDefault),
     hideCommentLines: bool(record4, "hideCommentLines", DEFAULT_SETTINGS.hideCommentLines),
+    hideImportLines: bool(record4, "hideImportLines", DEFAULT_SETTINGS.hideImportLines),
     testOutline: bool(record4, "testOutline", DEFAULT_SETTINGS.testOutline),
     testSyntaxes: isStringArray(record4.testSyntaxes) ? record4.testSyntaxes : DEFAULT_SETTINGS.testSyntaxes,
     hideLargeDiffs: bool(record4, "hideLargeDiffs", DEFAULT_SETTINGS.hideLargeDiffs),
@@ -2941,6 +3007,7 @@ var init_settings = __esm({
       groupHidden: true,
       expandedByDefault: false,
       hideCommentLines: false,
+      hideImportLines: false,
       testOutline: true,
       testSyntaxes: [],
       hideLargeDiffs: false,
@@ -3108,6 +3175,7 @@ var init_usage_settings = __esm({
       "groupHidden",
       "expandedByDefault",
       "hideCommentLines",
+      "hideImportLines",
       "testOutline",
       "hideLargeDiffs",
       "expandLargeDiffs",
@@ -3815,6 +3883,7 @@ var init_settings_validate = __esm({
       "groupHidden",
       "expandedByDefault",
       "hideCommentLines",
+      "hideImportLines",
       "testOutline",
       "hideLargeDiffs",
       "expandLargeDiffs",
@@ -4024,6 +4093,7 @@ function createMatcher(settings, repo = null, catalog = BUNDLED_CATALOG) {
       builtIn.push(...group.patterns);
       if (CHANGE_KINDS_CATEGORY_IDS.includes(category.id) && isChangeKindId(group.id)) kinds.add(group.id);
     }
+    if (category.id === "trivial" && settings.hideImportLines) kinds.add("imports");
     const entry2 = compileCategory(category, builtIn, resolveCustomPatterns(categoryPatternLines(settings, category.id), repo), kinds);
     if (entry2 !== null) compiled.push(entry2);
   }
@@ -4048,6 +4118,9 @@ function createMatcher(settings, repo = null, catalog = BUNDLED_CATALOG) {
         kinds ??= changeKindsOf(facts);
         const kind = kinds.find((candidate) => entry2.kinds.has(candidate));
         if (kind !== void 0) return { category: entry2.category, kind, source: "kind" };
+        if (entry2.kinds.has("imports") && (facts.importChange === "only" || facts.importChange === "with-comments" && settings.hideCommentLines)) {
+          return { category: entry2.category, kind: "imports", source: "kind" };
+        }
       }
     }
     return { category: null, rescuedBy };
@@ -11778,6 +11851,7 @@ var init_repo_config = __esm({
       "groupHidden",
       "expandedByDefault",
       "hideCommentLines",
+      "hideImportLines",
       "hideLargeDiffs",
       "showListStats",
       "hideWhitespace",
@@ -12056,6 +12130,15 @@ var init_settings_schema = __esm({
             label: "Hide comment-only lines",
             description: "Inside files that stay visible, collapse changed lines that only add, remove or edit code comments (in a language Geld knows). A row in the diff says how many and shows them on click; the header counts leave them out.",
             popup: false
+          },
+          {
+            kind: "toggle",
+            key: "hideImportLines",
+            label: "Collapse imports",
+            description: "Fold JavaScript and TypeScript imports and standalone exports, Python and Go imports, and PHP namespace imports. When Trivial changes is on, it also groups files whose remaining changes all fold away.",
+            popup: true,
+            popupDescription: "Fold import lines and standalone exports in the diff.",
+            surfaces: ["extension"]
           },
           {
             kind: "toggle",
@@ -12656,6 +12739,7 @@ __export(src_exports, {
   ListSurfaceError: () => ListSurfaceError,
   MAX_ERRORS_PER_PAYLOAD: () => MAX_ERRORS_PER_PAYLOAD,
   MAX_ERROR_MESSAGE: () => MAX_ERROR_MESSAGE,
+  MAX_FOLDABLE_LINES: () => MAX_FOLDABLE_LINES,
   MAX_PAYLOAD_BYTES: () => MAX_PAYLOAD_BYTES,
   MAX_STACK_FRAMES: () => MAX_STACK_FRAMES,
   MAX_USAGE_EVENTS: () => MAX_USAGE_EVENTS,

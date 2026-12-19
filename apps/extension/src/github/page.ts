@@ -11,6 +11,8 @@ export interface PageInfo {
    * that commit's or that range's, not the whole pull request's.
    */
   readonly commits?: string;
+  readonly comparePinned?: true;
+  readonly compareHead?: string | null;
 }
 
 const PULL = /^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/([^/]+)(?:\/([^/?#]+))?)?/;
@@ -23,6 +25,39 @@ export function narrowedHead(commits: string): string {
 }
 const COMMIT = /^\/([^/]+)\/([^/]+)\/commit\/([0-9a-f]{7,64})/i;
 const COMPARE = /^\/([^/]+)\/([^/]+)\/compare\/([^?#]+)/;
+
+function compareCommit(ref: string | undefined): string | undefined {
+  return /^(?:[^/:]+:){0,2}([0-9a-f]{7,40})$/i.exec(ref ?? '')?.[1]?.toLowerCase();
+}
+
+function pinnedCommit(ref: string | undefined, pin: string | undefined): string | undefined {
+  const sha = compareCommit(pin);
+  if (ref?.length === 40) return sha && ref.startsWith(sha) ? ref : undefined;
+  return sha;
+}
+
+function comparePage(url: URL, prefix: string, range: string): PageInfo {
+  const stateKey = prefix + range;
+  const [base, dots, head] = range.split(/(\.{2,3})/);
+  const explicitHead = compareCommit(head ?? base);
+  const explicitBase = dots ? compareCommit(base) : undefined;
+  if (explicitBase?.length === 40 && explicitHead?.length === 40) {
+    const diffUrl = `${url.origin}${prefix}${explicitBase}${dots}${explicitHead}.diff`;
+    return { kind: 'compare', stateKey, diffUrl, compareHead: explicitHead, comparePinned: true };
+  }
+  const link = globalThis.document?.querySelector<HTMLAnchorElement>('a.js-permalink-shortcut[href]');
+  if (link?.origin === url.origin && link.pathname.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const [left, right] = link.pathname.slice(prefix.length).split(/\.{2,3}/);
+    const baseSha = pinnedCommit(explicitBase, left);
+    const headSha = pinnedCommit(explicitHead, right);
+    if (baseSha && headSha) {
+      // GitHub's permalink pins both moving refs but uses three dots even for a two-dot comparison.
+      const diffUrl = `${url.origin}${prefix}${baseSha}${dots ?? '...'}${headSha}.diff`;
+      return { kind: 'compare', stateKey, diffUrl, compareHead: headSha, comparePinned: true };
+    }
+  }
+  return { kind: 'compare', stateKey, diffUrl: `${url.origin}${stateKey}.diff`, compareHead: explicitHead ?? null };
+}
 
 export function describePage(url: URL): PageInfo {
   const path = url.pathname;
@@ -54,8 +89,7 @@ export function describePage(url: URL): PageInfo {
   const compare = COMPARE.exec(path);
   if (compare !== null) {
     const [, owner, repo, range] = compare;
-    const base = `/${owner}/${repo}/compare/${range ?? ''}`.replace(/\.diff$|\.patch$/, '');
-    return { kind: 'compare', diffUrl: `${url.origin}${base}.diff`, stateKey: base };
+    return comparePage(url, `/${owner}/${repo}/compare/`, (range ?? '').replace(/\.diff$|\.patch$|\/$/, ''));
   }
 
   return { kind: 'other', diffUrl: null, stateKey: path };

@@ -17,6 +17,7 @@ export type DiffPriority = 'page' | 'background';
 
 export interface FetchDiffRequest {
   readonly type: 'geld:fetch-diff';
+  readonly includeImportContext?: boolean;
   readonly url: string;
   /** Absent in messages from older content scripts still running: treated as `background`. */
   readonly priority?: DiffPriority;
@@ -282,6 +283,7 @@ export function isFetchDiffRequest(value: unknown): value is FetchDiffRequest {
     value.type === 'geld:fetch-diff' &&
     typeof value.url === 'string' &&
     (value.priority === undefined || value.priority === 'page' || value.priority === 'background') &&
+    (value.includeImportContext === undefined || typeof value.includeImportContext === 'boolean') &&
     (value.sha === undefined || typeof value.sha === 'string')
   );
 }

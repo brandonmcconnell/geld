@@ -2,6 +2,7 @@ import { formatCount } from '@geld/core';
 import type { PathMatcher } from '@geld/core';
 import type { RepoRule } from '@geld/core';
 import { decideRepo } from '@geld/core';
+import type { LineFoldingSettings } from './breakdown';
 import { breakdownFromFiles, hiddenLabel, hiddenNounPlural, statsBreakdown } from './breakdown';
 import type { DiffSource } from './diff-source';
 import { createElement, OWN_UI_ATTRIBUTE } from './dom';
@@ -121,8 +122,7 @@ export interface PrListOptions {
   readonly matcherFor: (repo: string) => PathMatcher;
   /** The list UIs to recognise (from the active catalog). */
   readonly surfaces: readonly ListSurface[];
-  /** Leave comment-only lines of visible files out of the chip's numbers, as the header does. */
-  readonly hideCommentLines: boolean;
+  readonly foldSettings: LineFoldingSettings;
   readonly repoRules: readonly RepoRule[];
   readonly diffSource: DiffSource;
   /** Called when a row scrolls near the viewport and its diff should be requested. */
@@ -184,7 +184,7 @@ export function applyPrListStats(options: PrListOptions): void {
     const chip = ensureChip(row);
     delete chip.dataset.failed;
     chip.removeAttribute('title');
-    const { all, hidden } = breakdownFromFiles(state.files, matcher, options.hideCommentLines);
+    const { all, hidden } = breakdownFromFiles(state.files, matcher, options.foldSettings);
     const breakdown = statsBreakdown(all, hidden, hiddenNounPlural(matcher.activeCategories, hidden), matcher.activeCategories);
     // With nothing that could be hidden the chip is plain line counts: "0 hidden" would be noise.
     const label = matcher.activeCategories.length === 0 ? null : hiddenLabel(hidden, matcher.activeCategories);

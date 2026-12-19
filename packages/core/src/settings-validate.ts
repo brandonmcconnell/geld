@@ -59,6 +59,7 @@ const BOOLEAN_KEYS = [
   'groupHidden',
   'expandedByDefault',
   'hideCommentLines',
+  'hideImportLines',
   'testOutline',
   'hideLargeDiffs',
   'expandLargeDiffs',

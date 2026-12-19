@@ -67,6 +67,7 @@ describe('SETTINGS_SCHEMA', () => {
       'groupHidden',
       'collapseDescription',
       'expandedByDefault',
+      'hideImportLines',
       'categories',
     ]);
     expect(sectionsFor('extension').find((section) => section.id === 'general')?.fields.some((field) => field.kind === 'toggle' && field.key === 'prOverview')).toBe(true);

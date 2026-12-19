@@ -22,8 +22,8 @@ import type { RepoConfigChoices } from '../lib/local-state';
 import { debugScopesItem, repoConfigChoicesItem, whitespaceOptOutsItem } from '../lib/local-state';
 import type { FileStats, GeldSettings } from '@geld/core';
 import type { Classified, HiddenBreakdown } from './breakdown';
-import { breakdownFromFiles, buildBreakdown, EMPTY_BREAKDOWN, filesCountedLike } from './breakdown';
-import { DiffSource, retriesLater } from './diff-source';
+import { breakdownFromFiles, buildBreakdown, EMPTY_BREAKDOWN, filesCountedLike, foldedLinesFor, withoutWhitespace } from './breakdown';
+import { DiffSource, retriesLater, type DiffFetchState } from './diff-source';
 import type { ResolvedRepoConfig } from './repo-config-source';
 import { RepoConfigSource, validConfigs } from './repo-config-source';
 import { createElement, isOwnElement, OWN_UI_ATTRIBUTE, queryAll, restoreManagedText, svgFromString, writeAttribute } from './dom';
@@ -61,7 +61,8 @@ import { catchUpTimeline } from './review/timeline-catchup';
 import { panelSignature } from './review/panel';
 import { applyReviewOverview, dressOverviewNow, foldDescriptionNow, onReviewBeforeMatch, onReviewHashChange, refreshReviewTimes, reviewSignature, takeReviewDeferred, teardownReviewOverview } from './review/overview';
 import { setFlowSource } from './review/flow';
-import { applyCommentRows, clearCommentRows } from './ui/comment-rows';
+import { clearCommentRows } from './ui/comment-rows';
+import { applyFoldedRows, renderedImportLines } from './ui/folded-rows';
 import { applyTestFolds, clearTestFolds, forgetLinkedFold, hasHiddenLines } from './ui/test-folds';
 import { wholeFile } from './whole-file';
 import { removeHiddenSection, renderHiddenSection } from './ui/hidden-section';
@@ -348,8 +349,8 @@ export class GeldController {
    * the like are only visible there, not in GitHub's file headers.
    */
   private diffFacts: ReadonlyMap<string, FileStats> | null = null;
-  /** Runs of comment-only lines the user has opened ("Show") on this visit. */
-  private readonly shownCommentRuns = new Set<string>();
+  private linkedImportFile = '';
+  private readonly shownLineRuns = new Set<string>();
   /** Test folds the reader opened on this page (`anchor:fold id`). */
   private readonly openedTestFolds = new Set<string>();
   /** Per repository: a matcher that knows only the Tests category, on, to tell test files apart whatever is hidden. */
@@ -486,7 +487,7 @@ export class GeldController {
     // Find-in-page reaching into a folded timeline item (`hidden="until-found"`).
     document.addEventListener('beforematch', this.onBeforeMatch, true);
     // What waited for React to hydrate the page (the header's controls, the Overview's digest) goes in now.
-    document.addEventListener(REACT_HYDRATED_EVENT, this.onReactHydrated);
+    document.addEventListener(REACT_HYDRATED_EVENT, this.onPageReady);
     // A copy that starts on a page already open a while (an update or reload of the extension retired the one before,
     // and this one was injected) cannot know what GitHub's quiet socket missed meanwhile, so the page's age counts as
     // time away: caught up now when the tab is in view, on the first return when it is not.
@@ -574,7 +575,8 @@ export class GeldController {
     document.removeEventListener('keydown', this.onUserKey, true);
     window.removeEventListener('hashchange', this.onHashChange);
     document.removeEventListener('beforematch', this.onBeforeMatch, true);
-    document.removeEventListener(REACT_HYDRATED_EVENT, this.onReactHydrated);
+    document.removeEventListener(REACT_HYDRATED_EVENT, this.onPageReady);
+    document.removeEventListener('DOMContentLoaded', this.onPageReady);
     this.observer?.disconnect();
     this.observer = null;
     if (this.timer !== null) clearTimeout(this.timer);
@@ -585,6 +587,7 @@ export class GeldController {
   }
 
   updateSettings(settings: GeldSettings): void {
+    if (!settings.enabled || !settings.hideImportLines) this.diffSource.cancelImportContext();
     this.settings = settings;
     this.repoRules = compileRepoRules(settings.repoRules);
     this.authorRules = compileAuthorRules(settings.hiddenAuthors);
@@ -677,7 +680,8 @@ export class GeldController {
     // Per-page toggles were made against the old defaults; start fresh.
     this.diffExpanded.clear();
     this.inlineTouched.clear();
-    this.shownCommentRuns.clear();
+    this.linkedImportFile = '';
+    this.shownLineRuns.clear();
     this.openedTestFolds.clear();
     forgetLinkedFold();
     this.testFileMatchers.clear();
@@ -999,25 +1003,35 @@ export class GeldController {
     return this.testSyntaxCache.syntaxes;
   }
 
-  /** Every rendered diff entry with its category, counts and (when on) the comment-only lines to collapse; the collapsing itself happens here too. */
+  /** Classify each rendered file and apply its line folds. */
   private classifyEntries(view: DiffView, matcher: PathMatcher): ClassifiedEntry[] {
+    const repo = repoFromPathname(window.location.pathname);
+    const folding = this.settings;
+    const hiddenFileFolding = { hideImportLines: folding.hideImportLines, hideCommentLines: false };
     const items: ClassifiedEntry[] = view.entries.map((entry) => {
       const facts = this.diffFacts?.get(entry.path);
       // GitHub's own filter took the file off the page: leave it be, count it apart.
       if (view.filteredPaths.has(entry.path)) return { entry, path: entry.path, category: null, stats: entry.stats ?? facts ?? null, filtered: true };
       const category = this.classify(matcher, entry.path, entry.stats);
-      const item: ClassifiedEntry = {
+      const ignore = facts?.ignoringWhitespace;
+      const visibleFacts = facts && ignore && entry.stats?.additions === ignore.additions && entry.stats.deletions === ignore.deletions ? withoutWhitespace(facts) : facts;
+      let foldedLines = foldedLinesFor(visibleFacts, category === null ? folding : hiddenFileFolding);
+      if (folding.hideImportLines && entry.anchor && (!facts || facts.summaryOnly)) {
+        const imports = renderedImportLines(entry.root, entry.anchor, entry.path, facts?.status === 'modified' || facts?.status === 'deleted');
+        if (imports) foldedLines = { ...foldedLines, imports };
+      }
+      return {
         entry,
         path: entry.path,
         category,
         // GitHub shows no counts for renames and binaries; the diff knows them (0/0).
         stats: entry.stats ?? facts ?? null,
+        foldedLines,
       };
-      return this.settings.hideCommentLines && category === null && facts?.commentLines !== undefined ? { ...item, commentLines: facts.commentLines } : item;
     });
-    const tests = this.settings.testOutline ? this.testFileMatcher(repoFromPathname(window.location.pathname)) : null;
+    const tests = this.settings.testOutline ? this.testFileMatcher(repo) : null;
     for (const item of items) {
-      if (item.commentLines !== undefined && item.entry.anchor !== null) applyCommentRows(item.entry.root, item.entry.anchor, item.commentLines, this.shownCommentRuns);
+      if (item.foldedLines !== undefined && item.entry.anchor !== null) applyFoldedRows(item.entry.root, item.entry.anchor, item.foldedLines, this.shownLineRuns);
       else clearCommentRows(item.entry.root);
       if (tests !== null && item.entry.anchor !== null && !item.filtered && tests.categorize(item.path)?.id === 'tests') applyTestFolds(item.entry.root, item.entry.anchor, this.testSyntaxes(), this.openedTestFolds, this.wholeFileFor(item.entry.root, item.path));
       else clearTestFolds(item.entry.root);
@@ -1035,7 +1049,7 @@ export class GeldController {
     const url = new URL(window.location.href);
     const page = describePage(url);
     if (page.kind !== 'pull-conversation' || page.diffUrl === null || !this.settings.prOverview) return null;
-    const state = this.diffSource.request(page.diffUrl, this.diffShaFor(page, url), 'page');
+    const state = this.requestPageDiff(page, this.diffShaFor(page, url));
     return state.status === 'ready' ? state.files.map((file) => file.path) : null;
   }
 
@@ -1045,7 +1059,7 @@ export class GeldController {
     const pull = /^\/([^/]+\/[^/]+)\/pull\/\d+/.exec(url.pathname);
     if (pull?.[1] === undefined) return setFlowSource(null);
     const sha = this.diffShaFor(page, url);
-    const state = this.diffSource.request(page.diffUrl, sha, 'page');
+    const state = this.requestPageDiff(page, sha);
     if (state.status === 'failed') return setFlowSource(null, { origin: url.origin, pullPath: pull[0], reason: state.reason, retrying: retriesLater(state) });
     if (state.status !== 'ready') return setFlowSource(null);
     // Summaries know no removed lines. Kept as `ready` from disk, they stand for a diff that was too large to fetch.
@@ -1092,13 +1106,35 @@ export class GeldController {
     return new Map([...workflow.bots].map((id) => [id, geldRunCommand([id])]));
   }
 
+  private requestPageDiff(page: PageInfo, sha: string | null): DiffFetchState {
+    if (page.diffUrl === null) return { status: 'idle' };
+    const head = page.compareHead ?? sha;
+    // The streamed document may still be missing the PR head or the comparison's pinned permalink.
+    if (document.readyState === 'loading' && (page.kind === 'compare' ? !page.comparePinned : this.settings.hideImportLines && !head)) {
+      document.addEventListener('DOMContentLoaded', this.onPageReady, { once: true });
+      return { status: 'loading' };
+    }
+    return this.diffSource.request(page.diffUrl, sha, 'page', this.settings.hideImportLines && !!head);
+  }
+
   /** Refresh {@link diffFacts} for this page (requesting the diff if it is not here yet; the source re-runs apply when it lands). */
   private loadDiffFacts(page: PageInfo, url: URL, matcher: PathMatcher): void {
     this.diffFacts = null;
-    if ((!matcher.usesChangeKinds && !this.settings.hideCommentLines) || page.diffUrl === null) return;
+    if (page.diffUrl === null) return;
+    const folding = this.settings;
+    if (!matcher.usesChangeKinds && !folding.hideCommentLines && !folding.hideImportLines) return;
     const sha = this.diffShaFor(page, url);
-    const state = this.diffSource.request(page.diffUrl, sha, 'page');
-    if (state.status === 'ready') this.diffFacts = new Map(state.files.map((file) => [file.path, file] as const));
+    const head = page.compareHead ?? sha;
+    const state = this.requestPageDiff(page, sha);
+    if (state.status === 'ready') {
+      this.diffFacts = new Map(state.files.map((file) => [file.path, file] as const));
+      const repo = repoFromPathname(url.pathname);
+      if (folding.hideImportLines && repo && head && !state.provisional) {
+        this.diffSource.checkImportContext(page.diffUrl, repo, head, state.files);
+        return;
+      }
+    }
+    this.diffSource.cancelImportContext();
   }
 
   /** Matchers are cached per repository because custom patterns can be repo-scoped. */
@@ -1154,6 +1190,7 @@ export class GeldController {
     const now = performance.now();
     const path = location.pathname + location.search;
     if (path !== this.loadingPath) {
+      this.diffSource.cancelImportContext();
       this.loadingPath = path;
       this.loadingSince = now;
     }
@@ -1384,7 +1421,7 @@ export class GeldController {
     applyPrListStats({
       matcherFor: (rowRepo) => this.matcherFor(rowRepo),
       surfaces,
-      hideCommentLines: this.settings.hideCommentLines,
+      foldSettings: this.settings,
       repoRules: this.repoRules,
       diffSource: this.diffSource,
       onRowVisible: () => this.schedule(),
@@ -1398,7 +1435,7 @@ export class GeldController {
       matcherFor: (repo) => this.matcherFor(repo),
       repoRules: this.repoRules,
       diffSource: this.diffSource,
-      hideCommentLines: this.settings.hideCommentLines,
+      foldSettings: this.settings,
     });
   }
 
@@ -1412,7 +1449,7 @@ export class GeldController {
       matcherFor: (repo) => this.matcherFor(repo),
       repoRules: this.repoRules,
       diffSource: this.diffSource,
-      hideCommentLines: this.settings.hideCommentLines,
+      foldSettings: this.settings,
     });
   }
 
@@ -1435,6 +1472,21 @@ export class GeldController {
     stateKey: string,
     matcher: PathMatcher,
   ): { readonly breakdown: HiddenBreakdown; readonly expanded: boolean } {
+    const linkedAnchor = this.settings.hideImportLines && /^#(diff-[\da-f]+)[LR]\d+(?:-[LR]?\d+)?$/i.exec(location.hash)?.[1];
+    const link = stateKey + location.hash;
+    if (!linkedAnchor) this.linkedImportFile = '';
+    else if (this.linkedImportFile !== link) {
+      const entry = view.entries.find(item => item.anchor === linkedAnchor);
+      const path = entry?.path ?? view.treeFiles.find(item => item.anchor === linkedAnchor)?.path;
+      if (path && this.diffFacts?.get(path)?.importChange && this.classify(matcher, path, null)?.id === 'trivial') {
+        if (this.settings.groupHidden) this.diffExpanded.set(stateKey, true);
+        else if (entry) {
+          this.markTouched(stateKey, path);
+          view.expandEntry(entry);
+        }
+        if (entry || this.settings.groupHidden) this.linkedImportFile = link;
+      }
+    }
     if (!this.settings.groupHidden) return this.applyInlineView(view, stateKey, matcher);
     if (view.virtualized) return this.applyVirtualView(view, stateKey, matcher);
     this.clearVirtualChrome(view);
@@ -1924,9 +1976,10 @@ export class GeldController {
       this.headerGroups = [];
     } else if (page.diffUrl !== null && groups.length > 0 && (sha !== null || !domIsComplete)) {
       // The page's own diff: first in line whether or not its head SHA has been read yet.
-      const state = this.diffSource.request(page.diffUrl, sha, 'page');
+      const state = this.requestPageDiff(page, sha);
       if (state.status === 'ready') {
-        const fromDiff = breakdownFromFiles(filesCountedLike(state.files, allTotals), matcher, this.settings.hideCommentLines, view?.filteredPaths ?? null);
+        const folding = this.settings;
+        const fromDiff = breakdownFromFiles(filesCountedLike(state.files, allTotals), matcher, folding, view?.filteredPaths ?? null);
         headerHidden = fromDiff.hidden;
         // GitHub's header gives the line counts but no file count (that is on the Files tab); the diff knows it, so
         // the tooltip's Essential and Total rows can say "N files" like the category rows between them.
@@ -1969,7 +2022,7 @@ export class GeldController {
       // GitHub's totals are the whole pull request's, so a Files tab narrowed to a commit or range counts its own diff.
       // The new page's header shows GitHub's totals beside the branch names, hidden while Geld's stand in the tab row.
       const github = page.commits === undefined ? (branchGroupTotals() ?? headerDiffstat(pullPath, sha, () => this.onCountsStandInChanged())) : null;
-      const state = this.diffSource.request(page.diffUrl, sha, 'page');
+      const state = this.requestPageDiff(page, sha);
       if (state.status === 'failed') want = github ?? null;
       else if (state.status === 'ready' && github !== undefined && !this.configPending(repoFromPathname(url.pathname))) {
         want = github ?? state.files.reduce((sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }), { additions: 0, deletions: 0 });
@@ -2047,6 +2100,7 @@ export class GeldController {
     const live = page.kind === 'pull-conversation' ? conversationHeadSha() : null;
     if (live !== null) {
       if (cached !== null && cached.stateKey === page.stateKey && cached.sha !== null && cached.sha !== live) {
+        this.diffSource.cancelImportContext();
         this.settledHeader = null;
         this.headerDirty = true;
       }
@@ -2079,6 +2133,7 @@ export class GeldController {
    */
   private enterPage(page: PageInfo): void {
     if (page.stateKey === this.enteredKey) return;
+    this.diffSource.cancelImportContext();
     const first = this.enteredKey === null;
     this.enteredKey = page.stateKey;
     if (!first) this.navigatedInDocument = true;
@@ -2128,6 +2183,7 @@ export class GeldController {
         return;
       }
       rememberAskedHead(pullPath, sha);
+      this.diffSource.cancelImportContext();
       this.headShaCache = { stateKey, sha };
       // Header counts come from the diff of that head and nothing else; the settled value belongs to the old one.
       this.settledHeader = null;
@@ -2201,11 +2257,10 @@ export class GeldController {
 
   private readonly onHashChange = (): void => {
     onReviewHashChange(this.settings);
-    // A link into a folded test's body: the pass opens its fold (`ui/test-folds.ts`).
-    if (this.settings.testOutline) this.schedule();
+    if (this.settings.testOutline || this.settings.hideImportLines) this.schedule();
   };
 
-  private readonly onReactHydrated = (): void => this.schedule();
+  private readonly onPageReady = (): void => this.schedule();
 
   private readonly onBeforeMatch = (event: Event): void => {
     onReviewBeforeMatch(event, this.settings);
@@ -2239,6 +2294,7 @@ export class GeldController {
 
   /** `rebuild`: the page is dressed again right after, so the digest keeps what the reader opened and unfolded. */
   private teardown(rebuild = false): void {
+    this.diffSource.cancelImportContext();
     this.cancelAlign?.();
     this.cancelAlign = null;
     document.documentElement.removeAttribute(ATTR_DRESSED);

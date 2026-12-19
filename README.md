@@ -46,6 +46,7 @@ Every category can be tuned beyond its switch: untick any of its **built-in patt
 
 ### Other options
 
+- **Collapse imports** folds changed import lines in JavaScript, TypeScript, Python, Go and PHP. It also folds standalone JavaScript and TypeScript exports such as `export { name }`. Turn it on in the popup or options. Adjacent import-only hunks share one **Show** row. With **Trivial changes** enabled, files whose edits all fold away appear in that group.
 - **Hide whitespace changes** uses GitHub's own diff setting, never a Geld re-implementation. Geld first reads GitHub's persisted preference (`ignoreWhitespace` in the page payload, or the classic diff-settings form) and does nothing if it is already on. If it is off, it flips GitHub's setting the way you would — through the diff-settings menu on the React view or the "Apply and reload" form on the classic view — which GitHub remembers for signed-in users, so this happens once. Signed-out users get the `?w=1` URL instead.
 - **Mark as viewed** in the bottom section ticks GitHub's "Viewed" checkbox on every hidden file, so review progress can reach 100% without opening them.
 - **Line counts in PR lists**, **badge**, **shortcut** and **expanded by default** can each be switched off.
