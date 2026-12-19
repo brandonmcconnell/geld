@@ -243,6 +243,21 @@ describe('related links in the sidebar', () => {
     expect(document.querySelector('.geld-related')).toBe(drawn);
   });
 
+  it('stands under Reviewers in a sidebar Refined GitHub pruned before the first draw', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar();
+    const items = [...document.querySelectorAll('#partial-discussion-sidebar > .discussion-sidebar-item')];
+    const named = (name: string): Element | undefined => items.find((item) => item.textContent?.includes(name));
+    named('Assignees')?.remove();
+    named('Labels')?.querySelector('.discussion-sidebar-heading')?.remove();
+    named('Projects')?.remove();
+    named('Milestone')?.remove();
+    named('Reviewers')?.querySelector('.discussion-sidebar-heading')?.append(' – review now');
+    applyRelatedLinks(true);
+    const sections = document.querySelectorAll('.geld-related');
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
   it('draws nothing without links or without a sidebar', () => {
     document.body.innerHTML = railsSidebar();
     applyRelatedLinks(true);

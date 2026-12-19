@@ -440,7 +440,8 @@ function sectionLike(neighbour: HTMLElement, links: readonly RelatedRow[], group
 /**
  * Where the section goes in the sidebar holding `template`: after its Reviewers section, else after the template, and
  * after the untitled helpers that follow it (the classic sidebar's hidden error fragment), so the next section is
- * still a sidebar item's neighbour.
+ * still a sidebar item's neighbour. One of GitHub's own items ends the walk, titled or not: a pruned Labels keeps
+ * only its body, and the participants item has no heading.
  */
 function placeFor(template: HTMLElement): HTMLElement {
   const list = template.parentElement;
@@ -448,7 +449,7 @@ function placeFor(template: HTMLElement): HTMLElement {
     const title = titleOf(child);
     return title !== null && nameOf(title).toLowerCase() === 'reviewers';
   })())) ?? template;
-  for (let next = place.nextElementSibling; next instanceof HTMLElement && !next.hasAttribute(OWN_UI_ATTRIBUTE) && !next.hasAttribute('data-overview-sidebar-item') && !isSection(next); next = next.nextElementSibling) {
+  for (let next = place.nextElementSibling; next instanceof HTMLElement && !next.hasAttribute(OWN_UI_ATTRIBUTE) && !next.matches(SIDEBAR_ITEM) && !isSection(next); next = next.nextElementSibling) {
     place = next;
   }
   return place;
