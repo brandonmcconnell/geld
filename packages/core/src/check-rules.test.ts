@@ -16,13 +16,9 @@ describe('check rules', () => {
   });
 
   it('says what is wrong with a line', () => {
-    expect(checkRuleProblem('my-reviewer[bot]: Internal code review', 'login')).toBeNull();
-    expect(checkRuleProblem('# a comment', 'login')).toBeNull();
-    expect(checkRuleProblem('my-reviewer[bot]', 'login')).toMatch(/needs a login and a check/);
-    expect(checkRuleProblem('my reviewer: Internal code review', 'login')).toMatch(/whitespace/);
-    expect(checkRuleProblem('*[bot]: Internal code review', 'login')).toMatch(/exactly/);
-    expect(checkRuleProblem('Bundle size: size-limit', 'title')).toBeNull();
-    expect(checkRuleProblem('size-limit', 'title')).toMatch(/needs a name and a check/);
+    expect(checkRuleProblem('# a comment')).toBeNull();
+    expect(checkRuleProblem('Bundle size: size-limit')).toBeNull();
+    expect(checkRuleProblem('size-limit')).toMatch(/needs a name and a check/);
   });
 
   it('matches a check by its whole name, ignoring case, with * for anything', () => {
@@ -54,9 +50,10 @@ describe('check rules', () => {
   });
 
   it('are settings of their own, validated like the other lists', () => {
-    expect(normalizeSettings({ reviewBotChecks: ['a[bot]: one'], reportChecks: ['Size: size'], previewChecks: 7 })).toMatchObject({ reviewBotChecks: ['a[bot]: one'], reportChecks: ['Size: size'], previewChecks: [] });
-    const result = validateSettingsDocument(JSON.stringify({ reviewBotChecks: ['a bot: one', 'b[bot]: two'], reportChecks: ['nothing'], previewChecks: ['Staging: Deploy'] }));
+    expect(normalizeSettings({ reportChecks: ['Size: size'], previewChecks: 7 })).toMatchObject({ reportChecks: ['Size: size'], previewChecks: [] });
+    // An older document's `reviewBotChecks` is no setting any more, ignored like any unknown key.
+    const result = validateSettingsDocument(JSON.stringify({ reviewBotChecks: ['a bot: one'], reportChecks: ['nothing'], previewChecks: ['Staging: Deploy'] }));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.issues.map((issue) => issue.path)).toEqual(['$.reviewBotChecks[0]', '$.reportChecks[0]']);
+    if (!result.ok) expect(result.issues.map((issue) => issue.path)).toEqual(['$.reportChecks[0]']);
   });
 });

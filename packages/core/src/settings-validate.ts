@@ -304,10 +304,8 @@ export function collectSettingsIssues(value: unknown, path = 'settings', catalog
   checkStringList(issues, `${path}.repoRules`, value.repoRules, repoRuleProblem);
   checkStringList(issues, `${path}.hiddenAuthors`, value.hiddenAuthors, authorRuleProblem);
   checkStringList(issues, `${path}.testSyntaxes`, value.testSyntaxes, testSyntaxProblem);
-  checkStringList(issues, `${path}.reviewBots`, value.reviewBots, authorRuleProblem);
-  checkStringList(issues, `${path}.reviewBotChecks`, value.reviewBotChecks, (line) => checkRuleProblem(line, 'login'));
-  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, (line) => checkRuleProblem(line, 'title'));
-  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, (line) => checkRuleProblem(line, 'title'));
+  checkStringList(issues, `${path}.reportChecks`, value.reportChecks, checkRuleProblem);
+  checkStringList(issues, `${path}.previewChecks`, value.previewChecks, checkRuleProblem);
   checkStringList(issues, `${path}.enterpriseHosts`, value.enterpriseHosts, hostProblem);
   return issues;
 }

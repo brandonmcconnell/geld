@@ -163,15 +163,9 @@ export function validateList(key: ListSettingKey, rawLines: readonly string[]): 
       const problem = lines.map(authorRuleProblem).find((entry): entry is string => entry !== null) ?? null;
       return problem === null ? { ok: true, lines } : { ok: false, message: problem };
     }
-    case 'reviewBots': {
-      const problem = lines.map(authorRuleProblem).find((entry): entry is string => entry !== null) ?? null;
-      return problem === null ? { ok: true, lines } : { ok: false, message: problem };
-    }
-    case 'reviewBotChecks':
     case 'reportChecks':
     case 'previewChecks': {
-      const label = key === 'reviewBotChecks' ? 'login' : 'title';
-      const problem = lines.map((line) => checkRuleProblem(line, label)).find((entry): entry is string => entry !== null) ?? null;
+      const problem = lines.map(checkRuleProblem).find((entry): entry is string => entry !== null) ?? null;
       return problem === null ? { ok: true, lines } : { ok: false, message: problem };
     }
     case 'testSyntaxes': {

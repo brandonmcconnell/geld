@@ -47,7 +47,7 @@ export interface CustomBotSpec {
   readonly login: string;
   /** What to call it; the login without `[bot]` when unset. */
   readonly name?: string;
-  /** Check names that track its review, matched as the reader's `reviewBotChecks` are (`*` for any run, case ignored). */
+  /** Check names that track its review, matched whole (`*` for any run, case ignored). */
   readonly checks: readonly string[];
   /** Comments that ask it to run, the first offered by Request a review and Rerun. */
   readonly triggers: readonly string[];

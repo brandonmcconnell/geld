@@ -143,11 +143,11 @@ describe('normalizeSettings', () => {
   });
 
   it('reads review conversation settings', () => {
+    // Review bots are the repository's and organization's to declare (`customBots`): an older personal list is dropped.
     expect(normalizeSettings({ compactTimeline: 'minimal', prOverview: false, reviewBots: ['acme[bot]'] })).toEqual({
       ...DEFAULT_SETTINGS,
       compactTimeline: 'minimal',
       prOverview: false,
-      reviewBots: ['acme[bot]'],
     });
   });
 

@@ -67,7 +67,6 @@ export const USAGE_COUNTS = [
   'hiddenAuthors',
   'enterpriseHosts',
   'testSyntaxes',
-  'reviewBots',
 ] as const;
 export type UsageCount = (typeof USAGE_COUNTS)[number];
 
@@ -167,7 +166,6 @@ export function usageSettingsOf(settings: GeldSettings): UsageSettings {
     hiddenAuthors: capped(settings.hiddenAuthors.length),
     enterpriseHosts: capped(settings.enterpriseHosts.length),
     testSyntaxes: capped(settings.testSyntaxes.length),
-    reviewBots: capped(settings.reviewBots.length),
   };
   return {
     toggles,

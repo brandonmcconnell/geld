@@ -1,7 +1,7 @@
 /**
  * Known review bots: logins, check-run names, re-run triggers, and the
- * config files that mean "this bot is installed". Extra logins from the
- * user's `reviewBots` setting are treated as unnamed bots.
+ * config files that mean "this bot is installed". Extra logins (the Action's
+ * `extra-bots` input) are treated as unnamed bots.
  *
  * `configFiles` are paths whose presence in a repository is a fair sign the
  * bot reviews there (a trailing slash names a directory): the extension
@@ -355,8 +355,8 @@ for (const bot of REVIEW_BOTS) {
 /**
  * Bots a repository or its organisation declares in `geld.yml` (`customBots`), registered by whoever read the config
  * (the extension for the page in view, the Action for its run) with {@link useCustomBots}. They are found beside the
- * registry wherever a bot is looked up (`botById`, `botByLogin`, triggers), under `custom:<login>` as the reader's own
- * extra bots are, and their checks are read as the reader's `reviewBotChecks` lines are.
+ * registry wherever a bot is looked up (`botById`, `botByLogin`, triggers), under `custom:<login>` as the Action's
+ * `extra-bots` are, and their checks are read as that input's `login: check` entries are.
  */
 let customBots: readonly ReviewBot[] = [];
 let customLogins = new Map<string, ReviewBot>();
@@ -418,7 +418,7 @@ export interface CheckBot extends Pick<ReviewBot, 'id' | 'neutralConclusion' | '
 }
 
 /**
- * Whose review a check is: the bot the reader named it for (`reviewBotChecks`, which may name a registry bot's login
+ * Whose review a check is: the bot a rule names it for (the Action's `extra-bots`, which may name a registry bot's login
  * for a check the registry does not know) or the repository did (`customBots`), else the registry's.
  */
 export function botForCheck(name: string, rules: readonly CheckRule[] = []): CheckBot | null {
@@ -1486,7 +1486,7 @@ export interface VerdictOptions {
    * bot's silence in threads is then evidence (`postedThreads`); with this unset it is not, whatever `partial` says.
    */
   readonly complete?: boolean;
-  /** Checks the reader named as bots' reviews (`reviewBotChecks`), read as the registry's are; their logins are review bots. */
+  /** Checks named as bots' reviews (the Action's `extra-bots`), read as the registry's are; their logins are review bots. */
   readonly botChecks?: readonly CheckRule[];
 }
 
