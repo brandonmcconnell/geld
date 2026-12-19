@@ -3,7 +3,10 @@ import { REVIEW_BOTS } from '@geld/review/bots';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { TriangleAlertIcon } from 'lucide-react';
+
 import { ExternalLink } from '@/components/external-link';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { PageIntro, Prose } from '@/components/section';
 import { SubBar } from '@/components/sub-bar';
 import { REPO_URL } from '@/lib/site';
@@ -68,6 +71,54 @@ customBots:
 review:
   resolveOnFix: false            # reviewers resolve threads themselves
 `;
+
+const OLD_EXTRA_BOTS = `# .github/workflows/geld.yml, the Geld Action's step
+- uses: brandonmcconnell/geld/apps/action@main
+  with:
+    github-token: \${{ secrets.GITHUB_TOKEN }}
+    extra-bots: "my-reviewer[bot]: Internal code review, other-bot[bot]"`;
+
+const NEW_CUSTOM_BOTS = `# ${REPO_CONFIG_PATH}
+customBots:
+  - login: my-reviewer[bot]
+    checks: Internal code review
+  - login: other-bot[bot]`;
+
+/** The deprecation note for the Action's `extra-bots` input, which `customBots` replaces, with how the old input read. */
+function ExtraBotsDeprecation() {
+  return (
+    <aside role="note" aria-label="extra-bots is deprecated" className="my-6 border bg-muted/30 px-4 pt-3">
+      <p className="!my-0 flex items-center gap-2 font-semibold text-foreground">
+        <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+        Replaces the Action&apos;s <code>extra-bots</code> input
+      </p>
+      <p className="!mt-2 !mb-1">
+        The Geld Action&apos;s <code>extra-bots</code> input is deprecated and will be removed in a later version. Declare those bots here instead.
+        The extension reads them on every page, the Action reads them too, and they can name triggers and reactions. While both name a bot, its
+        entry here wins.
+      </p>
+      <Accordion>
+        <AccordionItem value="extra-bots">
+          <AccordionTrigger>How extra-bots worked</AccordionTrigger>
+          <AccordionContent>
+            <p className="!mt-0">
+              It was set in the Action&apos;s step of the workflow file: a comma-separated list of logins, each optionally followed by the check that
+              tracks its review. The Action&apos;s summary read those bots as review bots, so they showed under <strong>Review bots</strong> while the
+              digest was drawn from a current summary. The extension never read them from the page and could not offer them in Request a review.
+            </p>
+            <pre>
+              <code>{OLD_EXTRA_BOTS}</code>
+            </pre>
+            <p>The same bots here:</p>
+            <pre className="!mb-0">
+              <code>{NEW_CUSTOM_BOTS}</code>
+            </pre>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </aside>
+  );
+}
 
 /** `code` with the page's chip look, for ids and values in the tables. */
 function Code({ children }: { readonly children: React.ReactNode }) {
@@ -308,6 +359,7 @@ export default function RepoConfigPage() {
             name. An organisation&apos;s bots apply to all its repositories, and a repository&apos;s entry for the same login replaces its
             organisation&apos;s. The Geld Action reads them too.
           </p>
+          <ExtraBotsDeprecation />
         </Prose>
         <KeyTable
           head={['Key', 'Value']}
