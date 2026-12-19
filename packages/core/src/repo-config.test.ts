@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher } from './matcher';
-import { applyRepoConfig, applyRepoConfigs, declaredReviewBots, describeRepoConfig, generatedConfigFrom, isEmptyRepoConfig, linguistGeneratedPatterns, parseRepoConfig, repoResolvesOnFix } from './repo-config';
+import { applyRepoConfig, applyRepoConfigs, declaredCustomBots, declaredReviewBots, describeRepoConfig, generatedConfigFrom, isEmptyRepoConfig, linguistGeneratedPatterns, parseRepoConfig, repoResolvesOnFix } from './repo-config';
 import { DEFAULT_SETTINGS } from './settings';
 
 describe('parseRepoConfig', () => {
@@ -31,7 +31,7 @@ customCategories:
 
   it('treats an empty file as an empty config', () => {
     const result = parseRepoConfig('# nothing yet\n');
-    expect(result).toEqual({ ok: true, config: { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [] } });
+    expect(result).toEqual({ ok: true, config: { categories: {}, groups: {}, categoryPatterns: {}, customCategories: [], reviewBots: [], customBots: [] } });
   });
 
   it('reports YAML syntax errors with a position', () => {
@@ -165,5 +165,76 @@ describe('review.resolveOnFix', () => {
     expect(repoResolvesOnFix([org, silent])).toBe(false);
     expect(repoResolvesOnFix([silent])).toBeNull();
     expect(describeRepoConfig(org)).toBe('fixes leave threads open');
+  });
+});
+
+describe('customBots', () => {
+  it('reads the bots a repository runs that the registry does not know, with their checks and triggers', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - login: "@my-reviewer[bot]"
+    name: My Reviewer
+    checks: Internal code review
+    triggers: ["@my-reviewer review", "/my-review"]
+  - login: lint-bot[bot]
+`);
+    expect(result.ok && result.config.customBots).toEqual([
+      { login: 'my-reviewer[bot]', name: 'My Reviewer', checks: ['Internal code review'], triggers: ['@my-reviewer review', '/my-review'] },
+      { login: 'lint-bot[bot]', checks: [], triggers: [] },
+    ]);
+    expect(result.ok && describeRepoConfig(result.config)).toBe('2 review bots');
+    expect(result.ok && isEmptyRepoConfig(result.config)).toBe(false);
+  });
+
+  it('points at each malformed entry, and leaves keys it does not know for a newer Geld', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - name: No login
+  - login: two words
+  - login: "*[bot]"
+    checks: [""]
+  - login: ok[bot]
+    triggers: 3
+    reactions: { running: eyes }
+  - login: OK[bot]
+`);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.path)).toEqual([
+      'customBots[0].login',
+      'customBots[1].login',
+      'customBots[2].login',
+      'customBots[2].checks[0]',
+      'customBots[3].triggers',
+      'customBots[4].login',
+    ]);
+    expect(parseRepoConfig('customBots: my-bot[bot]').ok).toBe(false);
+  });
+
+  it('takes only triggers that are a command to the bot itself, since Run posts them as the reader', () => {
+    const result = parseRepoConfig(`
+customBots:
+  - login: my-reviewer[bot]
+    triggers:
+      - "@my-reviewer review"
+      - /my-review now
+      - rebase
+      - "@my-reviewer review and @merge-bot merge"
+      - "/deploy @ops"
+      - "@my-reviewer ${'x'.repeat(100)}"
+`);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues.map((issue) => issue.path)).toEqual(['customBots[0].triggers[2]', 'customBots[0].triggers[3]', 'customBots[0].triggers[4]', 'customBots[0].triggers[5]']);
+  });
+
+  it('merges the organisation’s bots with the repository’s, the repository’s entry winning by login', () => {
+    const org = parseRepoConfig('customBots:\n  - login: shared[bot]\n    checks: Org check\n  - login: org-only[bot]\n');
+    const repo = parseRepoConfig('customBots:\n  - login: Shared[bot]\n    checks: Repo check\n');
+    if (!org.ok || !repo.ok) throw new Error('configs should parse');
+    expect(declaredCustomBots([org.config, repo.config])).toEqual([
+      { login: 'Shared[bot]', checks: ['Repo check'], triggers: [] },
+      { login: 'org-only[bot]', checks: [], triggers: [] },
+    ]);
   });
 });

@@ -12,7 +12,7 @@ import type { CheckRule, GeldSettings } from '@geld/core';
 import { checkRulesOf, compileAuthorRules, digestViewOf, repoFromPathname } from '@geld/core';
 import type { BotComment, BotVerdictRecord, CommentLane, GeldPrMeta, RawCheckRun, ReviewItem, ReviewerState, RunStatus } from '@geld/review';
 import { RUN_STATUS_SELECTOR, runStatusFromAttribute, withRunAnswers } from '@geld/review';
-import { botAppAvatar, botById, botTitle, CHECK_PREVIEW_HOST, isCursorAgentId, checkReporterAvatar, clusterComments, commandReply, firstSentence, isOpenStatus, isReviewShaped, isStatusLineComment, isTriggerComment, latestPreviews, latestReports, mergeCheckRuns, parseBotBody, parsePreviews, previewsFromChecks, refusalReason, REPORT_GRACE_MS, reportsFrom, reportsFromChecks, resolveBotId, verdictsFrom, withCheckLogins } from '@geld/review';
+import { botAppAvatar, botById, botTitle, CHECK_PREVIEW_HOST, customBotCheckRules, useCustomBots, isCursorAgentId, checkReporterAvatar, clusterComments, commandReply, firstSentence, isOpenStatus, isReviewShaped, isStatusLineComment, isTriggerComment, latestPreviews, latestReports, mergeCheckRuns, parseBotBody, parsePreviews, previewsFromChecks, refusalReason, REPORT_GRACE_MS, reportsFrom, reportsFromChecks, resolveBotId, verdictsFrom, withCheckLogins } from '@geld/review';
 import type { Preview } from '@geld/review';
 import { detectHeadSha } from '../head-sha';
 import { describePage, pullRequestStateWords } from '../page';
@@ -38,7 +38,7 @@ import { catchUpAfterPost } from './timeline-catchup';
 import { descriptionBody } from './description';
 import type { CommentMention } from './crawler';
 import { byMentionTime } from './references';
-import { crawlConversation } from './crawler';
+import { crawlConversation, resetCrawlCache } from './crawler';
 import type { Deployment, DeploymentEntry } from './deployments';
 import { deploymentEntries, deploymentOf, deploymentsOfPreview, environmentLabel, pinnedToBuild, previewLinks } from './deployments';
 import { threadFragmentOf } from './thread-fragment';
@@ -684,15 +684,17 @@ interface ReaderRules {
   readonly watched: readonly CheckRule[];
   readonly logins: readonly string[];
 }
-let readerRulesMemo: { readonly from: readonly (readonly string[])[]; readonly rules: ReaderRules } | null = null;
+let readerRulesMemo: { readonly from: readonly (readonly unknown[])[]; readonly rules: ReaderRules } | null = null;
 
 function readerRules(settings: GeldSettings): ReaderRules {
-  const from = [settings.reviewBots, settings.reviewBotChecks, settings.reportChecks, settings.previewChecks];
+  const custom = customBotCheckRules();
+  const from = [settings.reviewBots, settings.reviewBotChecks, settings.reportChecks, settings.previewChecks, custom];
   if (readerRulesMemo !== null && readerRulesMemo.from.every((lines, index) => lines === from[index])) return readerRulesMemo.rules;
   const bots = checkRulesOf(settings.reviewBotChecks);
   const reports = checkRulesOf(settings.reportChecks);
   const previews = checkRulesOf(settings.previewChecks);
-  const rules = { bots, reports, previews, watched: [...bots, ...reports, ...previews], logins: withCheckLogins(settings.reviewBots, bots) };
+  // The repository's custom bots' checks are found by `botForCheck` itself; here they only join what is watched.
+  const rules = { bots, reports, previews, watched: [...bots, ...custom, ...reports, ...previews], logins: withCheckLogins(settings.reviewBots, bots) };
   readerRulesMemo = { from, rules };
   return rules;
 }
@@ -3582,6 +3584,8 @@ function applyReviewOverviewPass(settings: GeldSettings, paths?: readonly string
   reviewPass += 1;
   if (paths !== undefined) diffPaths = paths;
   if (bots !== undefined) repoBots = bots;
+  // Whose comment is a bot's depends on the set (`authorOf`), so the crawl reads every comment again when it changes.
+  if (useCustomBots(repoBots.customBots)) resetCrawlCache();
   const page = describePage(new URL(window.location.href));
   forgetViewFocusElsewhere();
   if (page.kind !== 'pull-conversation' || !settings.enabled || !settings.prOverview) {

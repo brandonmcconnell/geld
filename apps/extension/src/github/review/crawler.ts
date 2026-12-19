@@ -7,7 +7,7 @@
  */
 
 import type { CommentReaction, PreviewDoc, RawCheckRun, RawComment, ReviewerRecord, ReviewerState, ThreadPeer } from '@geld/review';
-import { appAvatarForLogin, findingSeverity, looksLikeSummaryBody } from '@geld/review';
+import { appAvatarForLogin, botByLogin, findingSeverity, looksLikeSummaryBody } from '@geld/review';
 import { OWN_UI_ATTRIBUTE } from '../dom';
 import { loginOfLink } from './login';
 import { OVERVIEW_ITEM, OVERVIEW_THREAD_FRAME, overviewCommentsSection } from './overview-page';
@@ -73,7 +73,9 @@ export function authorOf(root: Element): Author | null {
   if (linked !== null && /\[bot\]$/i.test(linked)) return { login: linked, bot: true };
   if (/\[bot\]$/i.test(text)) return { login: text, bot: true };
   if (labelled) return { login: `${text}[bot]`, bot: true };
-  return { login: linked ?? text, bot: false };
+  const login = linked ?? text;
+  // A bot a repository declares (`customBots`) may be a plain account with no `[bot]` and no label.
+  return { login, bot: botByLogin(login) !== null };
 }
 
 /**

@@ -22,6 +22,7 @@ const SECTIONS = [
   { id: 'categoryPatterns', label: 'categoryPatterns' },
   { id: 'customCategories', label: 'customCategories' },
   { id: 'reviewBots', label: 'reviewBots' },
+  { id: 'customBots', label: 'customBots' },
   { id: 'review', label: 'review' },
   { id: 'rejected', label: 'What is rejected' },
   { id: 'applied', label: 'How it is applied' },
@@ -53,6 +54,12 @@ customCategories:
 reviewBots:
   - coderabbit
   - greptile
+
+customBots:
+  - login: my-reviewer[bot]      # a review bot of your own
+    name: My Reviewer
+    checks: Internal code review
+    triggers: "@my-reviewer review"
 
 review:
   resolveOnFix: false            # reviewers resolve threads themselves
@@ -283,6 +290,48 @@ export default function RepoConfigPage() {
               )}
             </>,
           ])}
+        />
+
+        <Prose>
+          <h2 id="customBots">
+            <code>customBots</code>
+          </h2>
+          <p>
+            Review bots of your own that Geld does not know, such as a private or internal reviewer. Each one gets a pill in{' '}
+            <strong>Review bots</strong> for every reviewer: <em>running</em> while its check runs, even before it posts anything, then what it found.
+            They apply once a reviewer allows the repository&apos;s config, as the rest of the file does: a declared trigger folds a matching
+            comment into the digest, a declared check speaks for the bot, and Request a review and Rerun post the trigger in the reviewer&apos;s
+            name. An organisation&apos;s bots apply to all its repositories, and a repository&apos;s entry for the same login replaces its
+            organisation&apos;s. The Geld Action reads them too.
+          </p>
+        </Prose>
+        <KeyTable
+          head={['Key', 'Value']}
+          ariaLabel="Custom bot keys"
+          rows={[
+            [
+              <Code key="login">login</Code>,
+              <>
+                Required. The bot&apos;s login as GitHub shows it, such as <code className="code-chip">my-reviewer[bot]</code>.
+              </>,
+            ],
+            [<Code key="name">name</Code>, <>Optional. What to call it. The login without <code className="code-chip">[bot]</code> when left out.</>],
+            [
+              <Code key="checks">checks</Code>,
+              <>
+                Optional. The check that tracks its review, or a list of them. Names ignore case, <code className="code-chip">*</code> matches
+                anything, and a GitHub Actions job matches by its job name too.
+              </>,
+            ],
+            [
+              <Code key="triggers">triggers</Code>,
+              <>
+                Optional. The comment that asks it to run, or a list of them. Request a review and Rerun post the first. Each must start with the
+                bot&apos;s handle (<code className="code-chip">@my-reviewer</code>) or a <code className="code-chip">/command</code>, mention no one
+                else and stay under 100 characters, since it is posted as the reviewer who runs it.
+              </>,
+            ],
+          ]}
         />
 
         <Prose>
