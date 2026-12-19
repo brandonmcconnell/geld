@@ -1133,6 +1133,8 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   Found by "Assignees" alone, the sidebar was gone for Geld once that went, and its sections showed for a moment and were taken away.
   A title is read up to a dash, since it also writes after it ("Reviewers – review now", "Assignees – assign yourself"), and read whole the sections lost Reviewers and stood at the sidebar's foot.
   The sections are kept per sidebar list, not per template, so a pruned Assignees draws nothing again.
+  **They are put back before paint** (`reassertRelatedLinks`, first in the controller's observer callback): signed in, Refined GitHub's edits took them out for about half a second until the next pass, and a batch that only removes Geld's nodes schedules no pass at all.
+  The same nodes go back after Reviewers when something took or moved them, or into the new list when the sidebar was replaced whole, so no frame shows the sidebar without them.
   That finds both sidebars GitHub serves at `/pull/N`.
   The conversation's Rails sidebar is `.discussion-sidebar-item`s with an `h3` signed out and a `summary` signed in, and gets a Rails item.
   The Overview page (behind `prs_overview_as_index_route`, the index route in place of Conversation, `?overview=false` opting out;

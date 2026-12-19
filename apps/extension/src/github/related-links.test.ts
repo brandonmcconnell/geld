@@ -18,7 +18,7 @@ vi.mock('./page-fetch', () => ({
   },
 }));
 
-import { applyRelatedLinks, sidebarSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
+import { applyRelatedLinks, reassertRelatedLinks, sidebarSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
 
 // mintlify/mint#14542's footer as GitHub renders it, after the author's own words.
 const DESCRIPTION =
@@ -256,6 +256,44 @@ describe('related links in the sidebar', () => {
     const sections = document.querySelectorAll('.geld-related');
     expect(sections).toHaveLength(1);
     expect(sections[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('puts the same sections back before paint when something else takes them out of the sidebar', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    expect(drawn).toHaveLength(1);
+    for (const section of drawn) section.remove();
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+    // Moved away from Reviewers (a node slipped in between): back right after it.
+    drawn[0]?.parentElement?.append(...drawn);
+    reassertRelatedLinks();
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('moves the same sections into a sidebar GitHub replaced whole, and writes nothing while they stand', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    // A copy of the sidebar, ours included, as a clone would carry it: only the drawn sections stand in the new one.
+    const sidebar = document.getElementById('partial-discussion-sidebar');
+    sidebar?.replaceWith(sidebar.cloneNode(true));
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.closest('#partial-discussion-sidebar')).toBe(document.getElementById('partial-discussion-sidebar'));
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((batch) => records.push(...batch));
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    reassertRelatedLinks();
+    applyRelatedLinks(true);
+    records.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(records).toHaveLength(0);
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
   });
 
   it('draws nothing without links or without a sidebar', () => {

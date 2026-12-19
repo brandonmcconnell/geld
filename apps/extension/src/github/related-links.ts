@@ -458,6 +458,8 @@ function placeFor(template: HTMLElement): HTMLElement {
 interface Mounted {
   readonly sections: readonly HTMLElement[];
   readonly signature: string;
+  /** The section whose shape ours copy, which also says where they stand (`placeFor`). */
+  readonly after: HTMLElement;
 }
 
 /** Our sections in each sidebar, keyed by its list (so a template that changes, Assignees pruned away, draws nothing again), with the links they were drawn from. */
@@ -478,6 +480,43 @@ function standsAfter(place: HTMLElement, sections: readonly HTMLElement[]): bool
     previous = section;
   }
   return true;
+}
+
+/** The kind of sidebar a section is shaped for, so a replaced sidebar takes back only sections drawn for its kind. */
+const shapeOf = (section: Element): string => section.classList.contains('discussion-sidebar-item') ? 'rails' : section.hasAttribute('data-overview-sidebar-item') ? 'overview' : section.localName;
+
+/** Whether any sections are drawn, the observer's cheap test before it asks for more. */
+export const relatedLinksDrawn = (): boolean => mounted.size > 0;
+
+/**
+ * Before paint, from the controller's observer: the sections drawn put back where a change on the page left them, the
+ * same nodes, so no frame lacks them. Another extension's edits (Refined GitHub rewriting the sidebar, geld#712) or
+ * GitHub replacing the sidebar took them away until the next pass, half a second later, and a batch that only removes
+ * Geld's nodes schedules no pass at all. A sidebar replaced whole gets them back in its new list. Reads no layout.
+ */
+export function reassertRelatedLinks(): void {
+  if (mounted.size === 0) return;
+  const lost: [Element, Mounted][] = [];
+  for (const [list, entry] of mounted) {
+    if (!entry.after.isConnected || entry.after.parentElement !== list) {
+      lost.push([list, entry]);
+      continue;
+    }
+    const place = placeFor(entry.after);
+    if (!standsAfter(place, entry.sections) && reactSettled(place)) place.after(...entry.sections);
+  }
+  if (lost.length === 0) return;
+  const taken = new Set(mounted.keys());
+  for (const [list, entry] of lost) {
+    const shape = shapeOf(entry.sections[0] ?? entry.after);
+    const after = sidebarSections().find((candidate) => candidate.parentElement !== null && !taken.has(candidate.parentElement) && shapeOf(candidate) === shape && reactSettled(placeFor(candidate)));
+    if (after === undefined || after.parentElement === null) continue;
+    for (const copy of after.parentElement.querySelectorAll(`:scope > .${SECTION_CLASS}[${OWN_UI_ATTRIBUTE}]`)) if (!(copy instanceof HTMLElement) || !entry.sections.includes(copy)) copy.remove();
+    placeFor(after).after(...entry.sections);
+    mounted.delete(list);
+    mounted.set(after.parentElement, { ...entry, after });
+    taken.add(after.parentElement);
+  }
 }
 
 export function removeRelatedLinks(): void {
@@ -585,13 +624,13 @@ export function applyRelatedLinks(active: boolean, onChange: () => void = () => 
     const place = placeFor(after);
     const known = mounted.get(list);
     if (known !== undefined && known.signature === signature && standsAfter(place, known.sections)) {
-      next.set(list, known);
+      next.set(list, { ...known, after });
       continue;
     }
     for (const section of known?.sections ?? []) section.remove();
     const sections = groups.map(([group, rows, lead]) => sectionLike(after, rows, group, lead));
     place.after(...sections);
-    next.set(list, { sections, signature });
+    next.set(list, { sections, signature, after });
   }
   for (const [list, { sections }] of mounted) if (!next.has(list)) for (const section of sections) section.remove();
   // A section left by another copy of Geld (one an extension reload or update retired, or a second build installed
