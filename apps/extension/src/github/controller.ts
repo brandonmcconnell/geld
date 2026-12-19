@@ -11,7 +11,7 @@ import { createMatcher } from '@geld/core';
 import type { RepoConfigDecision, TabRepoConfig, TabState } from '../lib/messages';
 import { REVEAL_HASH_PREFIX } from '../lib/messages';
 import type { RepoRule } from '@geld/core';
-import { applyRepoConfigs, compileAuthorRules, compileRepoRules, decideRepo, declaredReviewBots, repoResolvesOnFix, describeRepoConfig, repoFromPathname } from '@geld/core';
+import { applyRepoConfigs, compileAuthorRules, compileRepoRules, decideRepo, declaredCustomBots, declaredReviewBots, repoResolvesOnFix, describeRepoConfig, repoFromPathname } from '@geld/core';
 import { geldRunCommand } from '@geld/review';
 import type { AuthorRules } from '@geld/core';
 import { extensionAlive, persist } from '../lib/context';
@@ -1063,7 +1063,7 @@ export class GeldController {
    * What the repository says about its review bots, for the Request a review
    * menu on the conversation tab: the ids its config declares (only once the
    * config applies, so `null` while it loads or when the reader has not
-   * allowed configs here) and the bots whose own config file it holds (read
+   * allowed configs here), the bots of its own it declares (`customBots`), and the bots whose own config file it holds (read
    * whatever the setting says: that is a look at the repository, not a
    * change applied from it). Both lookups start here and re-run the pass
    * when they land.
@@ -1074,7 +1074,10 @@ export class GeldController {
     const declared = resolved !== null && !resolved.loading && this.repoDecision(repo) === 'use' ? declaredReviewBots(validConfigs(resolved)) : null;
     const inUse = resolved !== null && this.repoDecision(repo) === 'use';
     const resolveOnFix = !inUse ? null : resolved.loading ? 'loading' : repoResolvesOnFix(validConfigs(resolved));
-    return { declared, configured: this.repoConfigs.botConfigs(window.location.origin, repo).found, apiTriggers: this.apiTriggers(repo), resolveOnFix };
+    // The repository's own bots wait for the reader's yes, as its other declarations do: a declared trigger folds a
+    // matching comment out of the digest, a declared check speaks for the bot, and Run posts the trigger as the reader.
+    const customBots = inUse && !resolved.loading ? declaredCustomBots(validConfigs(resolved)) : [];
+    return { declared, configured: this.repoConfigs.botConfigs(window.location.origin, repo).found, apiTriggers: this.apiTriggers(repo), resolveOnFix, customBots };
   }
 
   /**

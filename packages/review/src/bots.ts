@@ -10,7 +10,7 @@
  * is read by Codex but written for every agent, so it says nothing.
  */
 
-import type { CheckRule } from '@geld/core';
+import type { CheckRule, CustomBotSpec } from '@geld/core';
 import { checkRuleFor } from '@geld/core';
 import type { BotVerdict, UnthreadedRecord } from './model';
 import { fnv1aHex } from './model';
@@ -347,12 +347,58 @@ for (const bot of REVIEW_BOTS) {
   for (const login of bot.logins) LOGIN_INDEX.set(login.toLowerCase(), bot);
 }
 
+/**
+ * Bots a repository or its organisation declares in `geld.yml` (`customBots`), registered by whoever read the config
+ * (the extension for the page in view, the Action for its run) with {@link useCustomBots}. They are found beside the
+ * registry wherever a bot is looked up (`botById`, `botByLogin`, triggers), under `custom:<login>` as the reader's own
+ * extra bots are, and their checks are read as the reader's `reviewBotChecks` lines are.
+ */
+let customBots: readonly ReviewBot[] = [];
+let customLogins = new Map<string, ReviewBot>();
+let customRules: readonly CheckRule[] = [];
+let customKey = '';
+
+/** The id of a bot known only by its login: the reader's extra bots and a repository's custom bots alike. */
+export function customBotId(login: string): string {
+  return `custom:${login.toLowerCase()}`;
+}
+
+/**
+ * Register the repository's custom bots, replacing the last set: only those of a config the reader allowed, since a
+ * declared trigger folds a matching comment out of the digest and a declared check speaks for the bot. True when the
+ * set changed, so a reader of comments can read them again (whose comment is a bot's depends on it).
+ */
+export function useCustomBots(specs: readonly CustomBotSpec[]): boolean {
+  const key = JSON.stringify(specs);
+  if (key === customKey) return false;
+  customKey = key;
+  // A registry bot named here is the registry's (its checks still join the rules below, as a reader's line would).
+  customBots = specs.flatMap((spec): ReviewBot[] => {
+    if (LOGIN_INDEX.has(spec.login.toLowerCase())) return [];
+    return [{ id: customBotId(spec.login), title: spec.name ?? spec.login.replace(/\[bot\]$/i, ''), logins: [spec.login], checkNames: [], triggers: spec.triggers, configFiles: [] }];
+  });
+  customLogins = new Map();
+  for (const bot of customBots) for (const login of bot.logins) customLogins.set(login.toLowerCase(), bot);
+  customRules = specs.flatMap((spec) => spec.checks.map((check) => ({ label: spec.login, check })));
+  return true;
+}
+
+/** The registry and the repository's custom bots. */
+export function allReviewBots(): readonly ReviewBot[] {
+  return customBots.length === 0 ? REVIEW_BOTS : [...REVIEW_BOTS, ...customBots];
+}
+
+/** The checks the repository's custom bots name, as check rules (`label` the bot's login). */
+export function customBotCheckRules(): readonly CheckRule[] {
+  return customRules;
+}
+
 export function botById(id: string): ReviewBot | null {
-  return REVIEW_BOTS.find((bot) => bot.id === id) ?? null;
+  return REVIEW_BOTS.find((bot) => bot.id === id) ?? customBots.find((bot) => bot.id === id) ?? null;
 }
 
 export function botByLogin(login: string): ReviewBot | null {
-  return LOGIN_INDEX.get(login.toLowerCase()) ?? null;
+  return LOGIN_INDEX.get(login.toLowerCase()) ?? customLogins.get(login.toLowerCase()) ?? null;
 }
 
 export function botByCheckName(name: string): ReviewBot | null {
@@ -367,10 +413,10 @@ export interface CheckBot extends Pick<ReviewBot, 'id' | 'neutralConclusion' | '
 
 /**
  * Whose review a check is: the bot the reader named it for (`reviewBotChecks`, which may name a registry bot's login
- * for a check the registry does not know), else the registry's.
+ * for a check the registry does not know) or the repository did (`customBots`), else the registry's.
  */
 export function botForCheck(name: string, rules: readonly CheckRule[] = []): CheckBot | null {
-  const rule = checkRuleFor(rules, name);
+  const rule = checkRuleFor(customRules.length === 0 ? rules : [...rules, ...customRules], name);
   if (rule !== null) {
     const known = botByLogin(rule.label);
     return known === null ? { id: `custom:${rule.label.toLowerCase()}`, login: rule.label } : { ...known, login: rule.label };
@@ -1222,7 +1268,7 @@ function withOptionalCount(base: DerivedBotVerdict, parsed: ParsedBotBody): Deri
 function reviewBotIdFor(login: string, extraLogins: readonly string[]): string | null {
   const known = botByLogin(login);
   if (known !== null) return known.id;
-  return extraLogins.some((entry) => entry.toLowerCase() === login.toLowerCase()) ? `custom:${login.toLowerCase()}` : null;
+  return extraLogins.some((entry) => entry.toLowerCase() === login.toLowerCase()) ? customBotId(login) : null;
 }
 
 /**
@@ -1446,7 +1492,7 @@ export function verdictsFrom(
   now: number = Date.now(),
   options: VerdictOptions = {},
 ): readonly DerivedBotVerdict[] {
-  const checkRules = options.botChecks ?? [];
+  const checkRules = [...(options.botChecks ?? []), ...customBotCheckRules()];
   const extraLogins = withCheckLogins(readerLogins, checkRules);
   const byId = new Map<string, DerivedBotVerdict>();
   /**
@@ -2066,8 +2112,10 @@ export function botsTriggeredBy(body: string, extraLogins: readonly string[] = [
   }
   const text = ` ${plainTrigger(body)} `;
   const out: { readonly id: string; readonly login: string }[] = [];
-  for (const bot of REVIEW_BOTS) {
-    if (bot.triggers.some((trigger) => text.includes(` ${trigger.toLowerCase()} `) || text.includes(` ${trigger.toLowerCase()}.`) || text.includes(` ${trigger.toLowerCase()}!`))) {
+  for (const bot of allReviewBots()) {
+    // Read as `isSingleTrigger` reads them, or a declared trigger with a doubled space folds as a request that asks no one.
+    const triggers = bot.triggers.map(plainTrigger);
+    if (triggers.some((trigger) => text.includes(` ${trigger} `) || text.includes(` ${trigger}.`) || text.includes(` ${trigger}!`))) {
       out.push({ id: bot.id, login: bot.logins[0] ?? bot.id });
     }
   }
@@ -2158,7 +2206,7 @@ export function botByTrigger(body: string): ReviewBot | null {
   for (const raw of body.split(/\r?\n/)) {
     const line = plainTrigger(raw);
     if (line === '') continue;
-    const bot = REVIEW_BOTS.find((candidate) => candidate.triggers.some((trigger) => trigger.toLowerCase() === line));
+    const bot = allReviewBots().find((candidate) => candidate.triggers.some((trigger) => plainTrigger(trigger) === line));
     if (bot !== null && bot !== undefined) return bot;
   }
   return null;
@@ -2188,7 +2236,8 @@ export function isTriggerComment(body: string, extraLogins: readonly string[] = 
 }
 
 function knownTriggers(extraLogins: readonly string[]): readonly string[] {
-  const list = REVIEW_BOTS.flatMap((bot) => bot.triggers.map((trigger) => trigger.toLowerCase()));
+  // As the comment is read (`plainTrigger`), so a declared trigger spaced or cased oddly still matches it.
+  const list = allReviewBots().flatMap((bot) => bot.triggers.map(plainTrigger));
   for (const login of extraLogins) list.push(`@${login.replace(/\[bot\]$/i, '').toLowerCase()}`);
   return [...new Set(list)].sort((a, b) => b.length - a.length);
 }
@@ -2210,10 +2259,12 @@ function isTriggerSequence(body: string, extraLogins: readonly string[]): boolea
 
 function isSingleTrigger(body: string, extraLogins: readonly string[]): boolean {
   const text = plainTrigger(body).replace(/[.!]+$/, '');
-  if (text === '' || text.length > 60) return false;
-  for (const bot of REVIEW_BOTS) {
-    if (bot.triggers.some((trigger) => trigger.toLowerCase() === text)) return true;
+  if (text === '') return false;
+  // A declared trigger is the bot's whatever its length (a repository's may run to 100 characters); the cap is for guesses.
+  for (const bot of allReviewBots()) {
+    if (bot.triggers.some((trigger) => plainTrigger(trigger).replace(/[.!]+$/, '') === text)) return true;
   }
+  if (text.length > 60) return false;
   for (const login of extraLogins) {
     const handle = `@${login.replace(/\[bot\]$/i, '').toLowerCase()}`;
     if (text === handle || text.startsWith(`${handle} `)) return GENERIC_TRIGGER.test(text);
@@ -2222,5 +2273,5 @@ function isSingleTrigger(body: string, extraLogins: readonly string[]): boolean 
   // A bare "@someone" is a mention, not a trigger, unless that someone is a known bot handle.
   const handle = /^@([\w-]+)/.exec(text)?.[1];
   if (handle === undefined) return true;
-  return REVIEW_BOTS.some((bot) => bot.triggers.some((trigger) => trigger.toLowerCase().startsWith(`@${handle}`)) || bot.logins.some((login) => login.toLowerCase().startsWith(handle)));
+  return allReviewBots().some((bot) => bot.triggers.some((trigger) => trigger.toLowerCase().startsWith(`@${handle}`)) || bot.logins.some((login) => login.toLowerCase().startsWith(handle)));
 }

@@ -1,5 +1,5 @@
 import type { CheckRule } from '@geld/core';
-import { checkRulesOf, parseCheckRule, recognizeTickets } from '@geld/core';
+import { checkRulesOf, declaredCustomBots, parseCheckRule, recognizeTickets } from '@geld/core';
 import { readFileSync } from 'node:fs';
 import {
   ADDRESSED_JSON_SCHEMA,
@@ -25,9 +25,10 @@ import {
   summaryUserPrompt,
   unthreadedFindings,
   unthreadedInputs,
+  useCustomBots,
 } from '@geld/review';
 import type { AddressedOutputItem, ConsolidateInputItem, ConsolidateOutputItem, GeldPrMeta, ProducerRecord, RawComment, ReviewItem, ReviewSummary } from '@geld/review';
-import { filesChangedBetween, repositoryTracker, trackerStates, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull, tokenLogin, upsertIssueComment } from './github';
+import { filesChangedBetween, repositoryConfigs, repositoryTracker, trackerStates, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull, tokenLogin, upsertIssueComment } from './github';
 import type { GithubClient } from './github';
 import { refreshedRunStatuses } from './run-status';
 
@@ -201,7 +202,10 @@ export async function run(env: Record<string, string | undefined> = process.env,
       ? await filesChangedBetween(client, event.owner, event.repo, previous.headSha, loaded.headSha)
       : [];
   const pr = { ...loaded, changedPaths: laterPaths };
-  const tracker=await repositoryTracker(client,event.owner,event.repo);
+  const configs = await repositoryConfigs(client, event.owner, event.repo);
+  // The repository's own review bots (`customBots`), read as the extension reads them on the page.
+  useCustomBots(declaredCustomBots(configs));
+  const tracker = repositoryTracker(configs);
   const recognizedTickets=recognizeTickets(`${loaded.title??''}\n${loaded.body??''}\n${loaded.headBranch??''}`,{provider:'github',host:'github.com',owner:event.owner,repo:event.repo},tracker);
   const ticketLinks=await trackerStates(client,recognizedTickets);
   const apiKey = input('ai-key') || env.INPUT_AI_KEY || '';

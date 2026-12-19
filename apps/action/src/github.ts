@@ -581,10 +581,37 @@ export function shouldSkipSelfEdit(event: ActionEvent): boolean {
   return event.commentBody !== null && looksLikeSummaryBody(event.commentBody);
 }
 
-export async function repositoryTracker(client:GithubClient,owner:string,repo:string){
-  const {createApiTransport}=await import('@geld/github');const {parseRepoConfig}=await import('@geld/core');const api=createApiTransport({baseUrl:'https://api.github.com/',source:{get:async()=>({status:'ok',token:client.token,refreshed:false})},fetch:client.fetch});
-  for(const [name,path] of [[repo,'.github/geld.yml'],['.github','geld.yml']]){if(!name||!path)continue;const r=await api.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`,{text:true,accept:'application/vnd.github.raw+json'});if(r.ok&&typeof r.value==='string'){const parsed=parseRepoConfig(r.value);if(parsed.ok&&parsed.config.issueTracker)return parsed.config.issueTracker;}}
-  return null;
+/**
+ * The repository's `.github/geld.yml` and its organisation's (`<owner>/.github`), parsed, organisation first so the
+ * repository's word wins where they differ. A file that is missing or does not validate is left out.
+ */
+export async function repositoryConfigs(client: GithubClient, owner: string, repo: string): Promise<readonly import('@geld/core').RepoConfig[]> {
+  const { createApiTransport } = await import('@geld/github');
+  const { ORG_CONFIG_PATHS, ORG_CONFIG_REPO, REPO_CONFIG_PATH, parseRepoConfig } = await import('@geld/core');
+  const api = createApiTransport({ baseUrl: 'https://api.github.com/', source: { get: async () => ({ status: 'ok', token: client.token, refreshed: false }) }, fetch: client.fetch });
+  const read = async (name: string, path: string): Promise<string | null> => {
+    const result = await api.request(`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/${path}`, { text: true, accept: 'application/vnd.github.raw+json' });
+    return result.ok && typeof result.value === 'string' ? result.value : null;
+  };
+  // The organisation's file is the first of its paths that exists, as the extension reads it.
+  let org: string | null = null;
+  for (const path of ORG_CONFIG_PATHS) {
+    org = await read(ORG_CONFIG_REPO, path);
+    if (org !== null) break;
+  }
+  const own = repo === '' ? null : await read(repo, REPO_CONFIG_PATH);
+  const configs: import('@geld/core').RepoConfig[] = [];
+  for (const text of [org, own]) {
+    if (text === null) continue;
+    const parsed = parseRepoConfig(text);
+    if (parsed.ok) configs.push(parsed.config);
+  }
+  return configs;
+}
+
+/** The issue tracker the configs name, the repository's over its organisation's. */
+export function repositoryTracker(configs: readonly import('@geld/core').RepoConfig[]): import('@geld/core').IssueTrackerConfig | null {
+  return [...configs].reverse().find((config) => config.issueTracker !== undefined)?.issueTracker ?? null;
 }
 
 export async function trackerStates(client:GithubClient,references:readonly import('@geld/core').TrackerReference[]):Promise<readonly import('@geld/core').TrackerReference[]>{

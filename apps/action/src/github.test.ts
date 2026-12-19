@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filesChangedBetween, findSummaryComment, loadPullRequest, parseActionEvent, shouldSkipSelfEdit, workflowRunPull } from './github';
+import { filesChangedBetween, findSummaryComment, loadPullRequest, parseActionEvent, repositoryConfigs, repositoryTracker, shouldSkipSelfEdit, workflowRunPull } from './github';
 import { verdictsFrom } from '@geld/review';
 
 const BASE = {
@@ -290,5 +290,25 @@ describe('loadPullRequest', () => {
     // The check's own words, so the Action reads a run the bot did not make ("Review rate limited") as the page does.
     expect(pr.checks[5]).toEqual({ name: 'CodeRabbit', status: 'completed', conclusion: 'neutral', sha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', description: 'Review rate limited' });
     expect(pr.checks[6]).toMatchObject({ name: 'ci/deploy', description: 'Deployment skipped' });
+  });
+});
+
+describe('repositoryConfigs', () => {
+  it('reads the organisation’s file from whichever of its paths exists, then the repository’s', async () => {
+    const files: Record<string, string> = {
+      '/repos/acme/.github/contents/.github/geld.yml': 'customBots:\n  - login: org-bot[bot]\n',
+      '/repos/acme/widgets/contents/.github/geld.yml': 'customBots:\n  - login: repo-bot[bot]\n',
+    };
+    const asked: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const path = new URL(String(input)).pathname;
+      asked.push(path);
+      const text = files[path];
+      return text === undefined ? new Response('{"message":"Not Found"}', { status: 404 }) : new Response(text);
+    };
+    const configs = await repositoryConfigs({ token: 't', fetch: fetchImpl }, 'acme', 'widgets');
+    expect(configs.map((config) => config.customBots.map((bot) => bot.login))).toEqual([['org-bot[bot]'], ['repo-bot[bot]']]);
+    expect(asked).toEqual(['/repos/acme/.github/contents/geld.yml', '/repos/acme/.github/contents/.github/geld.yml', '/repos/acme/widgets/contents/.github/geld.yml']);
+    expect(repositoryTracker(configs)).toBeNull();
   });
 });

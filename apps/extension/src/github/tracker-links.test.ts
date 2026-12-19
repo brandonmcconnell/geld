@@ -13,7 +13,7 @@ beforeEach(()=>{removeTrackerLinks();state.read=async()=>null;state.team='t';sta
 afterEach(()=>removeTrackerLinks());
 describe('the tracker links lifecycle',()=>{
  it('recognizes description references, excludes code and remains idempotent across DOM passes',()=>{
-  const configs=[{categories:{},groups:{},categoryPatterns:{},customCategories:[],reviewBots:[],issueTracker:{provider:'linear',keys:['ENG'],workspace:'acme'}}] satisfies Parameters<typeof applyTrackerLinks>[1];
+  const configs=[{categories:{},groups:{},categoryPatterns:{},customCategories:[],reviewBots:[],customBots:[],issueTracker:{provider:'linear',keys:['ENG'],workspace:'acme'}}] satisfies Parameters<typeof applyTrackerLinks>[1];
   applyTrackerLinks(DEFAULT_SETTINGS,configs);
   const row=document.getElementById('geld-links-row');expect(row?.querySelectorAll('a')).toHaveLength(2);expect(row?.textContent).toContain('ENG-12');expect(row?.textContent).not.toContain('ENG-99');expect(row?.textContent).not.toContain('ENG-88');
   applyTrackerLinks(DEFAULT_SETTINGS,configs);expect(document.querySelectorAll('#geld-links-row')).toHaveLength(1);

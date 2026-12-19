@@ -27,7 +27,7 @@ inputs:
     required: false
     default: bots
   extra-bots:
-    description: "Extra bot logins to treat as review bots, comma-separated. An entry like 'my-reviewer[bot]: Internal code review' also names the check that tracks that bot's review."
+    description: "Extra bot logins to treat as review bots, comma-separated. An entry like 'my-reviewer[bot]: Internal code review' also names the check that tracks that bot's review. Bots declared under customBots in the repository's or organization's .github/geld.yml are read without this."
     required: false
   max-items:
     description: Soft cap on items kept in the payload (open first).
