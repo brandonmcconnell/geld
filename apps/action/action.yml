@@ -27,8 +27,9 @@ inputs:
     required: false
     default: bots
   extra-bots:
-    description: "Extra bot logins to treat as review bots, comma-separated. An entry like 'my-reviewer[bot]: Internal code review' also names the check that tracks that bot's review. Bots declared under customBots in the repository's or organization's .github/geld.yml are read without this."
+    description: "Deprecated, and to be removed in a later version: declare the bots under customBots in the repository's or organization's .github/geld.yml instead, where the Geld extension reads them too. Extra bot logins to treat as review bots, comma-separated, and 'my-reviewer[bot]: Internal code review' entries naming the check that tracks a bot's review. A bot customBots declares is the config's, and its entries here are ignored."
     required: false
+    deprecationMessage: "Declare these bots under customBots in .github/geld.yml instead. extra-bots will be removed in a later version."
   max-items:
     description: Soft cap on items kept in the payload (open first).
     required: false

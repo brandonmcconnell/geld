@@ -1,4 +1,4 @@
-import type { CheckRule } from '@geld/core';
+import type { CheckRule, CustomBotSpec } from '@geld/core';
 import { checkRulesOf, declaredCustomBots, parseCheckRule, recognizeTickets } from '@geld/core';
 import { readFileSync } from 'node:fs';
 import {
@@ -52,13 +52,21 @@ function readEventPayload(): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-/** The `extra-bots` input: bare logins, and `login: check name` entries naming the check that tracks that bot's review. */
-function extraBots(raw: string): { readonly logins: readonly string[]; readonly checks: readonly CheckRule[] } {
+/**
+ * The deprecated `extra-bots` input: bare logins, and `login: check name` entries naming the check that tracks that
+ * bot's review. A bot the repository declares under `customBots` is the config's, so its entries here are left out.
+ */
+export function extraBots(raw: string, declared: readonly CustomBotSpec[] = []): { readonly logins: readonly string[]; readonly checks: readonly CheckRule[] } {
   const entries = raw
     .split(/[,\n]/)
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
-  return { logins: entries.filter((entry) => parseCheckRule(entry) === null), checks: checkRulesOf(entries) };
+  if (entries.length > 0) {
+    console.log('::warning title=extra-bots is deprecated::Declare these bots under customBots in .github/geld.yml (login, name, checks, triggers, reactions), where the Geld extension reads them too. extra-bots will be removed in a later version.');
+  }
+  const configured = new Set(declared.map((bot) => bot.login.toLowerCase()));
+  const own = (login: string): boolean => !configured.has(login.toLowerCase());
+  return { logins: entries.filter((entry) => parseCheckRule(entry) === null && own(entry)), checks: checkRulesOf(entries).filter((rule) => own(rule.label)) };
 }
 
 function fixMode(raw: string): FixMode {
@@ -204,14 +212,15 @@ export async function run(env: Record<string, string | undefined> = process.env,
   const pr = { ...loaded, changedPaths: laterPaths };
   const configs = await repositoryConfigs(client, event.owner, event.repo);
   // The repository's own review bots (`customBots`), read as the extension reads them on the page.
-  useCustomBots(declaredCustomBots(configs));
+  const customBots = declaredCustomBots(configs);
+  useCustomBots(customBots);
   const tracker = repositoryTracker(configs);
   const recognizedTickets=recognizeTickets(`${loaded.title??''}\n${loaded.body??''}\n${loaded.headBranch??''}`,{provider:'github',host:'github.com',owner:event.owner,repo:event.repo},tracker);
   const ticketLinks=await trackerStates(client,recognizedTickets);
   const apiKey = input('ai-key') || env.INPUT_AI_KEY || '';
   const baseUrl = input('ai-base-url') || env.INPUT_AI_BASE_URL || 'https://ai-gateway.vercel.sh';
   const model = input('model') || env.INPUT_MODEL || '';
-  const extras = extraBots(input('extra-bots') || env.INPUT_EXTRA_BOTS || '');
+  const extras = extraBots(input('extra-bots') || env.INPUT_EXTRA_BOTS || '', customBots);
   const suggestedFixes = fixMode(input('suggested-fixes') || env.INPUT_SUGGESTED_FIXES || 'bots');
   const maxItemsRaw = Number.parseInt(input('max-items') || env.INPUT_MAX_ITEMS || '80', 10);
   const maxItems = Number.isFinite(maxItemsRaw) && maxItemsRaw > 0 ? maxItemsRaw : 80;

@@ -13351,6 +13351,7 @@ var init_src2 = __esm({
 // src/main.ts
 var main_exports = {};
 __export(main_exports, {
+  extraBots: () => extraBots,
   run: () => run
 });
 module.exports = __toCommonJS(main_exports);
@@ -36228,9 +36229,14 @@ function readEventPayload() {
   if (path === void 0 || path === "") return {};
   return JSON.parse((0, import_node_fs.readFileSync)(path, "utf8"));
 }
-function extraBots(raw) {
+function extraBots(raw, declared = []) {
   const entries = raw.split(/[,\n]/).map((entry2) => entry2.trim()).filter((entry2) => entry2 !== "");
-  return { logins: entries.filter((entry2) => parseCheckRule(entry2) === null), checks: checkRulesOf(entries) };
+  if (entries.length > 0) {
+    console.log("::warning title=extra-bots is deprecated::Declare these bots under customBots in .github/geld.yml (login, name, checks, triggers, reactions), where the Geld extension reads them too. extra-bots will be removed in a later version.");
+  }
+  const configured = new Set(declared.map((bot) => bot.login.toLowerCase()));
+  const own2 = (login) => !configured.has(login.toLowerCase());
+  return { logins: entries.filter((entry2) => parseCheckRule(entry2) === null && own2(entry2)), checks: checkRulesOf(entries).filter((rule) => own2(rule.label)) };
 }
 function fixMode(raw) {
   return FIX_MODES.find((mode) => mode === raw.trim()) ?? "bots";
@@ -36359,7 +36365,8 @@ async function run(env = process.env, fetchImpl = fetch) {
   const laterPaths = previous !== null && previous.headSha.toLowerCase() !== loaded.headSha.toLowerCase() ? await filesChangedBetween(client, event.owner, event.repo, previous.headSha, loaded.headSha) : [];
   const pr = { ...loaded, changedPaths: laterPaths };
   const configs = await repositoryConfigs(client, event.owner, event.repo);
-  useCustomBots(declaredCustomBots(configs));
+  const customBots2 = declaredCustomBots(configs);
+  useCustomBots(customBots2);
   const tracker = repositoryTracker(configs);
   const recognizedTickets = recognizeTickets(`${loaded.title ?? ""}
 ${loaded.body ?? ""}
@@ -36368,7 +36375,7 @@ ${loaded.headBranch ?? ""}`, { provider: "github", host: "github.com", owner: ev
   const apiKey = input2("ai-key") || env.INPUT_AI_KEY || "";
   const baseUrl = input2("ai-base-url") || env.INPUT_AI_BASE_URL || "https://ai-gateway.vercel.sh";
   const model = input2("model") || env.INPUT_MODEL || "";
-  const extras = extraBots(input2("extra-bots") || env.INPUT_EXTRA_BOTS || "");
+  const extras = extraBots(input2("extra-bots") || env.INPUT_EXTRA_BOTS || "", customBots2);
   const suggestedFixes = fixMode(input2("suggested-fixes") || env.INPUT_SUGGESTED_FIXES || "bots");
   const maxItemsRaw = Number.parseInt(input2("max-items") || env.INPUT_MAX_ITEMS || "80", 10);
   const maxItems = Number.isFinite(maxItemsRaw) && maxItemsRaw > 0 ? maxItemsRaw : 80;
@@ -36416,5 +36423,6 @@ if (entry.endsWith("index.js") || entry.endsWith("main.ts")) {
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  extraBots,
   run
 });
