@@ -60,6 +60,10 @@ customBots:
     name: My Reviewer
     checks: Internal code review
     triggers: "@my-reviewer review"
+    reactions:                   # how it answers a trigger comment
+      running: eyes
+      done: "+1"
+      failed: confused
 
 review:
   resolveOnFix: false            # reviewers resolve threads themselves
@@ -329,6 +333,19 @@ export default function RepoConfigPage() {
                 Optional. The comment that asks it to run, or a list of them. Request a review and Rerun post the first. Each must start with the
                 bot&apos;s handle (<code className="code-chip">@my-reviewer</code>) or a <code className="code-chip">/command</code>, mention no one
                 else and stay under 100 characters, since it is posted as the reviewer who runs it.
+              </>,
+            ],
+            [
+              <Code key="reactions">reactions</Code>,
+              <>
+                Optional. The reactions the bot puts on a comment that asks it to run, each one of GitHub&apos;s reactions or a list of them:{' '}
+                <code className="code-chip">running</code> when it takes the request, <code className="code-chip">done</code> when the run is over
+                (what it posted says how it went, and with nothing posted it found nothing) and <code className="code-chip">failed</code> when the run
+                failed. Write a reaction as <code className="code-chip">+1</code>, <code className="code-chip">-1</code>,{' '}
+                <code className="code-chip">laugh</code>, <code className="code-chip">hooray</code>, <code className="code-chip">confused</code>,{' '}
+                <code className="code-chip">heart</code>, <code className="code-chip">rocket</code> or <code className="code-chip">eyes</code>, or as the
+                emoji itself. With <code className="code-chip">running</code> named, a request the bot has not reacted to within three minutes is not
+                taken as started.
               </>,
             ],
           ]}
