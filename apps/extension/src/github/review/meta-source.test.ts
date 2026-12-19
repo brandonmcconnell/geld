@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { verdictsFrom } from '@geld/review';
+import { useCustomBots, verdictsFrom } from '@geld/review';
 import type { GeldPrMeta } from '@geld/review';
 import { mergeWithCrawler, usableMeta, withLiveRuns } from './meta-source';
 
@@ -125,13 +125,17 @@ describe('withLiveRuns', () => {
     expect(withLiveRuns(settled, silent).map((bot) => `${bot.id}:${bot.verdict}`)).toEqual(['bugbot:clean', 'greptile:findings', 'capy:unknown']);
   });
 
-  it('keeps every verdict of a reader’s own bot the Action does not list, finished runs included', () => {
-    const rules = { botChecks: [{ label: 'my-reviewer[bot]', check: 'Internal code review' }] };
-    const finished = verdictsFrom([{ name: 'Internal code review', status: 'completed', conclusion: 'success', sha }], [], sha, [], Date.now(), rules);
-    expect(withLiveRuns(settled, finished).map((bot) => `${bot.id}:${bot.verdict}`)).toEqual(['bugbot:clean', 'greptile:findings', 'custom:my-reviewer[bot]:clean']);
-    // Listed by the Action (its `extra-bots` names the bot), the saved verdict stands as any other does.
-    const saved: GeldPrMeta['bots'] = [{ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]', verdict: 'findings', count: 1, reviewedSha: sha }];
-    expect(withLiveRuns(saved, finished)).toEqual(saved);
+  it('keeps every verdict of a repository’s custom bot the Action does not list, finished runs included', () => {
+    useCustomBots([{ login: 'my-reviewer[bot]', checks: ['Internal code review'], triggers: [] }]);
+    try {
+      const finished = verdictsFrom([{ name: 'Internal code review', status: 'completed', conclusion: 'success', sha }], [], sha, [], Date.now());
+      expect(withLiveRuns(settled, finished).map((bot) => `${bot.id}:${bot.verdict}`)).toEqual(['bugbot:clean', 'greptile:findings', 'custom:my-reviewer[bot]:clean']);
+      // Listed by the Action (an older payload, or its `extra-bots`), the saved verdict stands as any other does.
+      const saved: GeldPrMeta['bots'] = [{ id: 'custom:my-reviewer[bot]', login: 'my-reviewer[bot]', verdict: 'findings', count: 1, reviewedSha: sha }];
+      expect(withLiveRuns(saved, finished)).toEqual(saved);
+    } finally {
+      useCustomBots([]);
+    }
   });
 
   it('ends a run the Action saw running only when the page judged the run against its start', () => {

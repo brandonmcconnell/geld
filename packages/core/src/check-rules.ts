@@ -1,14 +1,13 @@
 /**
- * Checks the reader names for the digest: which GitHub check tracks a review
- * bot's run, or stands for a report or a preview Geld does not know. One rule
- * per line, `label: check name`, where the label is the bot's login (review
- * bots) or the name to show (reports, previews), and the check name is matched
+ * Checks named for the digest: which GitHub check tracks a review bot's run
+ * (a repository's `customBots`, the Action's `extra-bots`), or stands for a
+ * report or a preview Geld does not know. One rule per line, `label: check
+ * name`, where the label is the bot's login or the name to show (reports,
+ * previews), and the check name is matched
  * case-insensitively with `*` for any run of characters. A GitHub Actions job
  * reads "Workflow / job (event)" on the page and "job" through the API, so the
  * job's own name matches as well as the whole one. `#` starts a comment.
  */
-
-import { authorRuleProblem } from './pr-authors';
 
 export interface CheckRule {
   /** The bot's login, or the name the report or preview is shown under. */
@@ -16,9 +15,6 @@ export interface CheckRule {
   /** The check's name as a pattern (`*` matches anything). */
   readonly check: string;
 }
-
-/** What a rule's label is: a login (no whitespace) or a title to show. */
-export type CheckRuleLabel = 'login' | 'title';
 
 /** A line as a rule, or null for a blank line, a comment, or a line that is not `label: check`. */
 export function parseCheckRule(line: string): CheckRule | null {
@@ -39,17 +35,11 @@ export function checkRulesOf(lines: readonly string[]): readonly CheckRule[] {
   });
 }
 
-/** A problem with one line, or null when it is fine. */
-export function checkRuleProblem(line: string, label: CheckRuleLabel): string | null {
+/** A problem with one line of a reader's report or preview checks, or null when it is fine. */
+export function checkRuleProblem(line: string): string | null {
   const trimmed = line.trim();
   if (trimmed === '' || trimmed.startsWith('#')) return null;
-  const rule = parseCheckRule(trimmed);
-  if (rule === null) return `"${trimmed}" needs a ${label === 'login' ? 'login' : 'name'} and a check, like "${label === 'login' ? 'my-reviewer[bot]' : 'Bundle size'}: ${label === 'login' ? 'Internal code review' : 'size-limit'}".`;
-  if (label === 'login') {
-    if (rule.label.includes('*')) return `"${rule.label}" is a pattern; name the bot's login exactly.`;
-    return authorRuleProblem(rule.label);
-  }
-  return null;
+  return parseCheckRule(trimmed) === null ? `"${trimmed}" needs a name and a check, like "Bundle size: size-limit".` : null;
 }
 
 function escapeRegExp(text: string): string {

@@ -16,7 +16,7 @@ describe('isSettingsPatch', () => {
     expect(isSettingsPatch({ kind: 'custom-category', category: { id: 'custom:tokens', title: 'Tokens', icon: 'paintbrush', patterns: ['tokens/**'] } })).toBe(true);
     expect(isSettingsPatch({ kind: 'remove-custom-category', id: 'custom:tokens' })).toBe(true);
     expect(isSettingsPatch({ kind: 'choice', key: 'compactTimeline', value: 'minimal' })).toBe(true);
-    expect(isSettingsPatch({ kind: 'list', key: 'reviewBots', lines: ['my-bot[bot]'] })).toBe(true);
+    expect(isSettingsPatch({ kind: 'list', key: 'reportChecks', lines: ['Bundle size: size-limit'] })).toBe(true);
   });
 
   it('refuses unknown keys, extension-only fields and malformed input', () => {

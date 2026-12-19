@@ -80,15 +80,13 @@ installErrorCapture('options');
 
 type Tone = 'success' | 'error' | 'neutral';
 
-/** The Experiments section's list fields: the review bots and the checks the digest reads as bots, reports and previews. */
+/** The Experiments section's list fields: the checks the digest reads as reports and previews. */
 const REVIEW_LIST_PROBLEM = {
-  reviewBots: authorRuleProblem,
-  reviewBotChecks: (line: string) => checkRuleProblem(line, 'login'),
-  reportChecks: (line: string) => checkRuleProblem(line, 'title'),
-  previewChecks: (line: string) => checkRuleProblem(line, 'title'),
+  reportChecks: checkRuleProblem,
+  previewChecks: checkRuleProblem,
 } as const satisfies Record<string, (line: string) => string | null>;
 type ReviewListKey = keyof typeof REVIEW_LIST_PROBLEM;
-const REVIEW_LIST_IDS: Readonly<Record<ReviewListKey, string>> = { reviewBots: 'review-bots', reviewBotChecks: 'review-bot-checks', reportChecks: 'report-checks', previewChecks: 'preview-checks' };
+const REVIEW_LIST_IDS: Readonly<Record<ReviewListKey, string>> = { reportChecks: 'report-checks', previewChecks: 'preview-checks' };
 
 function isReviewListKey(key: string): key is ReviewListKey {
   return Object.hasOwn(REVIEW_LIST_PROBLEM, key);
@@ -892,7 +890,7 @@ async function main(): Promise<void> {
         }
         settings = await settingsItem.patch({ [key]: lines });
         area.value = lines.join('\n');
-        status(`Saved ${key === 'reviewBots' ? pluralize(lines.length, 'bot', 'bots') : pluralize(lines.length, 'check', 'checks')}`, 'success');
+        status(`Saved ${pluralize(lines.length, 'check', 'checks')}`, 'success');
       });
       reviewListAreas.set(key, area);
       block([head, area, syntax, el('div', 'geld-row options__actions', [statusEl, save])]);
