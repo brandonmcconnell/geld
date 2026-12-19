@@ -485,6 +485,12 @@ function standsAfter(place: HTMLElement, sections: readonly HTMLElement[]): bool
 /** The kind of sidebar a section is shaped for, so a replaced sidebar takes back only sections drawn for its kind. */
 const shapeOf = (section: Element): string => section.classList.contains('discussion-sidebar-item') ? 'rails' : section.hasAttribute('data-overview-sidebar-item') ? 'overview' : section.localName;
 
+/** The pull request a path is on (`/owner/repo/pull/N`), or null. */
+const pullPathOf = (path: string): string | null => /^\/[^/]+\/[^/]+\/pull\/\d+/.exec(path)?.[0] ?? null;
+
+/** The pull request the drawn sections were read from. */
+let mountedOn: string | null = null;
+
 /** Whether any sections are drawn, the observer's cheap test before it asks for more. */
 export const relatedLinksDrawn = (): boolean => mounted.size > 0;
 
@@ -495,7 +501,8 @@ export const relatedLinksDrawn = (): boolean => mounted.size > 0;
  * Geld's nodes schedules no pass at all. A sidebar replaced whole gets them back in its new list. Reads no layout.
  */
 export function reassertRelatedLinks(): void {
-  if (mounted.size === 0) return;
+  // Another pull request or an issue reached in-page has its own links, which only a pass reads.
+  if (mounted.size === 0 || pullPathOf(location.pathname) !== mountedOn) return;
   const lost: [Element, Mounted][] = [];
   for (const [list, entry] of mounted) {
     if (!entry.after.isConnected || entry.after.parentElement !== list) {
@@ -506,10 +513,16 @@ export function reassertRelatedLinks(): void {
     if (!standsAfter(place, entry.sections) && reactSettled(place)) place.after(...entry.sections);
   }
   if (lost.length === 0) return;
+  const templates = sidebarSections();
   const taken = new Set(mounted.keys());
   for (const [list, entry] of lost) {
     const shape = shapeOf(entry.sections[0] ?? entry.after);
-    const after = sidebarSections().find((candidate) => candidate.parentElement !== null && !taken.has(candidate.parentElement) && shapeOf(candidate) === shape && reactSettled(placeFor(candidate)));
+    const fits = (candidate: HTMLElement): boolean => shapeOf(candidate) === shape && reactSettled(placeFor(candidate));
+    // The template went but its sidebar stands (Refined GitHub removing Assignees): a new template there, before
+    // any other sidebar, which a replaced one would be.
+    const after =
+      templates.find((candidate) => candidate.parentElement === list && fits(candidate)) ??
+      templates.find((candidate) => candidate.parentElement !== null && !taken.has(candidate.parentElement) && fits(candidate));
     if (after === undefined || after.parentElement === null) continue;
     for (const copy of after.parentElement.querySelectorAll(`:scope > .${SECTION_CLASS}[${OWN_UI_ATTRIBUTE}]`)) if (!(copy instanceof HTMLElement) || !entry.sections.includes(copy)) copy.remove();
     placeFor(after).after(...entry.sections);
@@ -638,6 +651,7 @@ export function applyRelatedLinks(active: boolean, onChange: () => void = () => 
   const ours = new Set([...next.values()].flatMap(({ sections }) => sections));
   for (const stray of document.querySelectorAll(`.${SECTION_CLASS}[${OWN_UI_ATTRIBUTE}]`)) if (!(stray instanceof HTMLElement) || !ours.has(stray)) stray.remove();
   mounted = next;
+  mountedOn = pullPathOf(location.pathname);
   syncStackPopover();
   orderSidebars(afters);
 }

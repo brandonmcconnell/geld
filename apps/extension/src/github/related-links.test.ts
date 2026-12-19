@@ -273,6 +273,30 @@ describe('related links in the sidebar', () => {
     expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
   });
 
+  it('puts the sections back in the same sidebar when their template went with them (Refined GitHub pruning Assignees)', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    const drawn = [...document.querySelectorAll('.geld-related')];
+    const sidebar = document.getElementById('partial-discussion-sidebar');
+    [...(sidebar?.children ?? [])].find((item) => item.textContent?.includes('Assignees'))?.remove();
+    for (const section of drawn) section.remove();
+    reassertRelatedLinks();
+    expect([...document.querySelectorAll('.geld-related')]).toEqual(drawn);
+    expect(drawn[0]?.parentElement).toBe(sidebar);
+    expect(drawn[0]?.previousElementSibling?.textContent).toContain('Reviewers');
+  });
+
+  it('puts back nothing once the page is another pull request, whose links only a pass reads', () => {
+    history.replaceState(null, '', '/acme/web/pull/7');
+    document.body.innerHTML = DESCRIPTION + railsSidebar(true);
+    applyRelatedLinks(true);
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    history.replaceState(null, '', '/acme/web/pull/8');
+    document.getElementById('partial-discussion-sidebar')?.replaceWith(document.createRange().createContextualFragment(railsSidebar(true)));
+    reassertRelatedLinks();
+    expect(document.querySelector('.geld-related')).toBeNull();
+  });
+
   it('moves the same sections into a sidebar GitHub replaced whole, and writes nothing while they stand', () => {
     document.body.innerHTML = DESCRIPTION + railsSidebar(true);
     applyRelatedLinks(true);
