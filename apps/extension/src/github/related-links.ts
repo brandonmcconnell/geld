@@ -199,7 +199,13 @@ export function relatedLinksOnPage(onChange: () => void = () => undefined): Rela
   });
 }
 
-const isHeading = (element: Element): boolean => SECTION_HEADING.test(words(element));
+/**
+ * A section's name: its title's words before any dash, since an extension may write after it (Refined GitHub's
+ * "Reviewers – review now" and "Assignees – assign yourself").
+ */
+const nameOf = (element: Element): string => words(element).replace(/\s+[–—-]\s.*$/, '');
+
+const isHeading = (element: Element): boolean => SECTION_HEADING.test(nameOf(element));
 
 /** Pickers and menus GitHub opens over the page repeat a section's title ("Assignees" over the list of people). */
 const OVERLAYS = '[role="dialog"], [role="menu"], [role="listbox"], [popover], .Overlay, #__primerPortalRoot__, details-menu, .select-menu-modal';
@@ -207,31 +213,47 @@ const OVERLAYS = '[role="dialog"], [role="menu"], [role="listbox"], [popover], .
 /** A sidebar section's own title: its first heading, which names it. */
 const titleOf = (section: Element): Element | null => section.querySelector(HEADINGS);
 
+function isSection(element: Element): boolean {
+  const title = titleOf(element);
+  return title !== null && isHeading(title);
+}
+
+/** GitHub's own sidebar items, which are sections whatever their neighbours are titled. */
+const SIDEBAR_ITEM = '.discussion-sidebar-item, [data-overview-sidebar-item]';
+
+const titleWords = (section: Element): string => nameOf(titleOf(section) ?? section).toLowerCase();
+
 /**
- * Every Assignees section on the page, each found by its heading and climbed to the child of the list that holds
- * the other sections (two or more of them titled as GitHub's are). So the Rails sidebar (`.discussion-sidebar-item`,
- * an `h3` signed out, a `summary` signed in) and the Overview page's (`section[data-overview-sidebar-item]` with an
- * `h4`, or an `h4 > button > span` with a gear) are found alike. Exported for its test.
+ * One section of each sidebar on the page, whose shape ours copy: Assignees, else any other but Reviewers (which has
+ * controls of its own, "Merge status"), else Reviewers. Every section is found by its heading and climbed to the child
+ * of the list that holds the others, a list two or more titled as GitHub's are or one of GitHub's own sidebar items.
+ * So the Rails sidebar (`.discussion-sidebar-item`, an `h3` signed out, a `summary` signed in) and the Overview page's
+ * (`section[data-overview-sidebar-item]` with an `h4`, or an `h4 > button > span` with a gear) are found alike, and
+ * so is a sidebar another extension pruned: Refined GitHub's clean-conversation-sidebar removes an empty Assignees
+ * section, and its empty Labels, Projects, Milestone and Development where the reader cannot edit them (geld#712).
+ * Exported for its test.
  */
-export function assigneesSections(): HTMLElement[] {
-  const found = new Set<HTMLElement>();
+export function sidebarSections(): HTMLElement[] {
+  const lists = new Map<Element, HTMLElement[]>();
   for (const heading of document.querySelectorAll(HEADINGS)) {
-    if (words(heading).toLowerCase() !== 'assignees' || heading.closest(`.markdown-body, [${OWN_UI_ATTRIBUTE}], ${OVERLAYS}`) !== null) continue;
+    if (!isHeading(heading) || heading.closest(`.markdown-body, [${OWN_UI_ATTRIBUTE}], ${OVERLAYS}`) !== null) continue;
     let section: Element = heading;
     for (let depth = 0; depth < 6 && section.parentElement !== null && section.parentElement !== document.body; depth++) {
       const list = section.parentElement;
-      const others = [...list.children].filter((child) => child !== section && !child.hasAttribute(OWN_UI_ATTRIBUTE) && (() => {
-        const title = titleOf(child);
-        return title !== null && isHeading(title);
-      })());
-      if (others.length >= 2) {
-        if (section instanceof HTMLElement && titleOf(section) === heading) found.add(section);
+      const others = [...list.children].filter((child) => child !== section && !child.hasAttribute(OWN_UI_ATTRIBUTE) && isSection(child));
+      if (others.length >= 2 || section.matches(SIDEBAR_ITEM)) {
+        if (section instanceof HTMLElement && titleOf(section) === heading) lists.set(list, [...(lists.get(list) ?? []), section]);
         break;
       }
       section = list;
     }
   }
-  return [...found];
+  const templates: HTMLElement[] = [];
+  for (const sections of lists.values()) {
+    const template = sections.find((section) => titleWords(section) === 'assignees') ?? sections.find((section) => titleWords(section) !== 'reviewers') ?? sections[0];
+    if (template !== undefined) templates.push(template);
+  }
+  return templates;
 }
 
 /** A row: the link, and for GitHub's own issues and pull requests what GitHub's hovercard says of it. */
@@ -416,21 +438,16 @@ function sectionLike(neighbour: HTMLElement, links: readonly RelatedRow[], group
 }
 
 /**
- * Where the section goes in the sidebar holding `assignees`: after its Reviewers section, else after Assignees, and
+ * Where the section goes in the sidebar holding `template`: after its Reviewers section, else after the template, and
  * after the untitled helpers that follow it (the classic sidebar's hidden error fragment), so the next section is
- * still a sidebar item's neighbour. Assignees stays the shape to copy: Reviewers has controls of its own ("Merge status").
+ * still a sidebar item's neighbour.
  */
-function isSection(element: Element): boolean {
-  const title = titleOf(element);
-  return title !== null && isHeading(title);
-}
-
-function placeFor(assignees: HTMLElement): HTMLElement {
-  const list = assignees.parentElement;
+function placeFor(template: HTMLElement): HTMLElement {
+  const list = template.parentElement;
   let place = (list === null ? undefined : [...list.children].find((child): child is HTMLElement => child instanceof HTMLElement && !child.hasAttribute(OWN_UI_ATTRIBUTE) && (() => {
     const title = titleOf(child);
-    return title !== null && words(title).toLowerCase() === 'reviewers';
-  })())) ?? assignees;
+    return title !== null && nameOf(title).toLowerCase() === 'reviewers';
+  })())) ?? template;
   for (let next = place.nextElementSibling; next instanceof HTMLElement && !next.hasAttribute(OWN_UI_ATTRIBUTE) && !next.hasAttribute('data-overview-sidebar-item') && !isSection(next); next = next.nextElementSibling) {
     place = next;
   }
@@ -442,8 +459,8 @@ interface Mounted {
   readonly signature: string;
 }
 
-/** Our sections in the sidebar of each Assignees section, keyed by it, with the links they were drawn from. */
-let mounted = new Map<HTMLElement, Mounted>();
+/** Our sections in each sidebar, keyed by its list (so a template that changes, Assignees pruned away, draws nothing again), with the links they were drawn from. */
+let mounted = new Map<Element, Mounted>();
 
 function removeSections(): void {
   for (const { sections } of mounted.values()) for (const section of sections) section.remove();
@@ -480,7 +497,7 @@ type Place = (typeof PLACES)[number];
 
 function placeOf(section: Element): Place | null {
   if (section.classList.contains(SECTION_CLASS) && section.hasAttribute(OWN_UI_ATTRIBUTE)) return section.getAttribute(ATTR_GROUP) === 'work' ? 'work' : 'related';
-  const name = (section.getAttribute('aria-label') ?? words(titleOf(section) ?? section)).toLowerCase();
+  const name = (section.getAttribute('aria-label') ?? nameOf(titleOf(section) ?? section)).toLowerCase();
   if (name === 'reviewers') return 'reviewers';
   return name === 'activity' || name.startsWith('activity (') ? 'activity' : null;
 }
@@ -544,7 +561,7 @@ let requestPass: () => void = () => undefined;
 export function applyRelatedLinks(active: boolean, onChange: () => void = () => undefined): void {
   requestPass = onChange;
   // The Overview's sidebar is React's: no section of Geld's among its nodes before React has hydrated them.
-  const afters = active ? assigneesSections().filter((after) => reactSettled(placeFor(after))) : [];
+  const afters = active ? sidebarSections().filter((after) => after.parentElement !== null && reactSettled(placeFor(after))) : [];
   const all = afters.length === 0 ? [] : relatedLinksOnPage(onChange);
   const stack = afters.length === 0 ? null : pageStack(onChange);
   const inStack = new Set((stack?.pulls ?? []).map((pull) => stackMemberKey(location.hostname, pull.path)));
@@ -560,20 +577,22 @@ export function applyRelatedLinks(active: boolean, onChange: () => void = () => 
     return;
   }
   const signature = JSON.stringify(groups);
-  const next = new Map<HTMLElement, Mounted>();
+  const next = new Map<Element, Mounted>();
   for (const after of afters) {
+    const list = after.parentElement;
+    if (list === null) continue;
     const place = placeFor(after);
-    const known = mounted.get(after);
+    const known = mounted.get(list);
     if (known !== undefined && known.signature === signature && standsAfter(place, known.sections)) {
-      next.set(after, known);
+      next.set(list, known);
       continue;
     }
     for (const section of known?.sections ?? []) section.remove();
     const sections = groups.map(([group, rows, lead]) => sectionLike(after, rows, group, lead));
     place.after(...sections);
-    next.set(after, { sections, signature });
+    next.set(list, { sections, signature });
   }
-  for (const [after, { sections }] of mounted) if (!next.has(after)) for (const section of sections) section.remove();
+  for (const [list, { sections }] of mounted) if (!next.has(list)) for (const section of sections) section.remove();
   // A section left by another copy of Geld (one an extension reload or update retired, or a second build installed
   // beside this one) stood beside this one's as a second section: only the sections drawn here stay.
   const ours = new Set([...next.values()].flatMap(({ sections }) => sections));

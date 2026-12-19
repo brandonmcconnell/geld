@@ -18,7 +18,7 @@ vi.mock('./page-fetch', () => ({
   },
 }));
 
-import { applyRelatedLinks, assigneesSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
+import { applyRelatedLinks, sidebarSections, currentHref, relatedLinksOnPage, relatedText, removeRelatedLinks } from './related-links';
 
 // mintlify/mint#14542's footer as GitHub renders it, after the author's own words.
 const DESCRIPTION =
@@ -139,7 +139,7 @@ describe('related links in the sidebar', () => {
 
   it('stands under Reviewers on the Overview page in GitHub’s SidebarSection shape, and not in its picker', () => {
     document.body.innerHTML = DESCRIPTION + overviewSidebar;
-    expect(assigneesSections().map((section) => section.getAttribute('aria-label'))).toEqual(['Assignees']);
+    expect(sidebarSections().map((section) => section.getAttribute('aria-label'))).toEqual(['Assignees']);
     applyRelatedLinks(true);
     const sections = document.querySelectorAll<HTMLElement>('.geld-related');
     expect(sections).toHaveLength(1);
@@ -196,7 +196,7 @@ describe('related links in the sidebar', () => {
 
   it('takes the shape of another sidebar’s sections', () => {
     document.body.innerHTML = DESCRIPTION + reactSidebar;
-    expect(assigneesSections()[0]?.textContent).toContain('No one');
+    expect(sidebarSections()[0]?.textContent).toContain('No one');
     applyRelatedLinks(true);
     const section = document.querySelector('.geld-related');
     expect(section?.tagName).toBe('SECTION');
@@ -219,7 +219,31 @@ describe('related links in the sidebar', () => {
     expect(document.querySelector('.geld-related')).toBeNull();
   });
 
-  it('draws nothing without links or without an Assignees section', () => {
+  it('stays put when Refined GitHub prunes the sidebar, Assignees and all (geld#712)', () => {
+    document.body.innerHTML = DESCRIPTION + railsSidebar();
+    applyRelatedLinks(true);
+    const drawn = document.querySelector('.geld-related');
+    // clean-conversation-sidebar, for a reader who cannot edit: the empty Assignees item goes, the empty Labels item
+    // keeps only its body, and the empty Projects and Milestone items go.
+    const items = [...document.querySelectorAll('#partial-discussion-sidebar > .discussion-sidebar-item')];
+    const named = (name: string): Element | undefined => items.find((item) => item.textContent?.includes(name));
+    named('Assignees')?.remove();
+    named('Labels')?.querySelector('.discussion-sidebar-heading')?.remove();
+    named('Projects')?.remove();
+    named('Milestone')?.remove();
+    // Its pr-reviews link writes after the Reviewers title.
+    named('Reviewers')?.querySelector('.discussion-sidebar-heading')?.append(' – review now');
+    applyRelatedLinks(true);
+    expect(document.querySelectorAll('.geld-related')).toHaveLength(1);
+    expect(document.querySelector('.geld-related')).toBe(drawn);
+    expect(drawn?.previousElementSibling?.textContent).toContain('Reviewers');
+    // Only Reviewers left with a title: still one of GitHub's sidebar items, so still the sidebar.
+    named('Labels')?.remove();
+    applyRelatedLinks(true);
+    expect(document.querySelector('.geld-related')).toBe(drawn);
+  });
+
+  it('draws nothing without links or without a sidebar', () => {
     document.body.innerHTML = railsSidebar();
     applyRelatedLinks(true);
     expect(document.querySelector('.geld-related')).toBeNull();
