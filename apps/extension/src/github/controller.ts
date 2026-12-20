@@ -64,7 +64,7 @@ import { setFlowSource } from './review/flow';
 import { applyCommentRows, clearCommentRows } from './ui/comment-rows';
 import { applyTestFolds, clearTestFolds, forgetLinkedFold, hasHiddenLines } from './ui/test-folds';
 import { wholeFile } from './whole-file';
-import { withHeaders } from './generated-headers';
+import { stopHeaderReads, withHeaders } from './generated-headers';
 import { removeHiddenSection, renderHiddenSection } from './ui/hidden-section';
 import { applyVirtualHiddenStyles, ATTR_VIRTUAL, removeVirtualHiddenStyles } from './ui/virtual-hidden';
 import { detachBreakdownTooltip, removeTooltipElement } from './ui/tooltip';
@@ -566,6 +566,7 @@ export class GeldController {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    stopHeaderReads();
     document.removeEventListener('change', this.onChangeEvent, true);
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -1103,12 +1104,12 @@ export class GeldController {
   }
 
   /** The page's diff with what generated files' first lines say (Generated's "Marked as generated", `generated-headers.ts`). */
-  private withMarkedHeaders(page: PageInfo, url: URL, matcher: PathMatcher, files: readonly FileStats[]): { readonly files: readonly FileStats[]; readonly pending: boolean } {
+  private withMarkedHeaders(page: PageInfo, url: URL, matcher: PathMatcher, files: readonly FileStats[], settled = false): { readonly files: readonly FileStats[]; readonly pending: boolean } {
     const sha = this.diffShaFor(page, url);
     const repo = repoFromPathname(url.pathname);
     if (!matcher.claimsKind('marked') || sha === null || repo === null) return { files, pending: false };
     // A marker is a comment, so a file in a language with none (JSON, images) is never read.
-    return withHeaders(files, { origin: url.origin, repo, sha }, (file) => commentSyntaxFor(file.path) !== null && matcher.categorizeFile(file) === null, () => this.schedule());
+    return withHeaders(files, { origin: url.origin, repo, sha }, (file) => commentSyntaxFor(file.path) !== null && matcher.categorizeFile(file) === null, () => this.schedule(), settled);
   }
 
   /** Matchers are cached per repository because custom patterns can be repo-scoped. */
@@ -1936,7 +1937,7 @@ export class GeldController {
       // The page's own diff: first in line whether or not its head SHA has been read yet.
       const state = this.diffSource.request(page.diffUrl, sha, 'page');
       // Generated files the diff shows no header of are read first, briefly, so the header still changes once.
-      const marked = state.status === 'ready' ? this.withMarkedHeaders(page, url, matcher, state.files) : null;
+      const marked = state.status === 'ready' ? this.withMarkedHeaders(page, url, matcher, state.files, true) : null;
       if (marked?.pending === true) {
         this.headerGroups = [];
       } else if (state.status === 'ready' && marked !== null) {
@@ -2253,6 +2254,7 @@ export class GeldController {
 
   /** `rebuild`: the page is dressed again right after, so the digest keeps what the reader opened and unfolded. */
   private teardown(rebuild = false): void {
+    stopHeaderReads();
     this.cancelAlign?.();
     this.cancelAlign = null;
     document.documentElement.removeAttribute(ATTR_DRESSED);

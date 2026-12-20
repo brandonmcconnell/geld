@@ -12,6 +12,8 @@ export const HEADER_LINES = 30;
 /** Longer lines are code or prose, not a generator's stamp. */
 const MAX_LINE = 300;
 
+const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”/g;
+
 const COMMENT_START = /^(?:\/\/+|\/\*+|\*+|#+|<!--|--|;+|%|'|"""|'''|\(\*|\{-|rem\b)/i;
 
 /** One line that says it all. */
@@ -49,7 +51,9 @@ function commentText(lines: readonly string[]): string[] {
     if (text.length === 0 || text.length > MAX_LINE || !COMMENT_START.test(text)) continue;
     words.push(text.replace(COMMENT_START, '').replace(/(?:\*\/|-->|-\}|\*\))\s*$/, '').trim());
   }
-  return words;
+  // Quoted text is an example or a command (`stringer -type=Pill`), never the file's own stamp, so a comment that
+  // explains markers, as this module's does, does not read as one. A quotation may run on over a line break.
+  return words.join('\n').replace(QUOTED, ' ').split('\n');
 }
 
 export function isGeneratedHeader(lines: readonly string[]): boolean {

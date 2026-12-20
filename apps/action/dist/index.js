@@ -1330,7 +1330,7 @@ function commentText(lines2) {
     if (text.length === 0 || text.length > MAX_LINE || !COMMENT_START.test(text)) continue;
     words.push(text.replace(COMMENT_START, "").replace(/(?:\*\/|-->|-\}|\*\))\s*$/, "").trim());
   }
-  return words;
+  return words.join("\n").replace(QUOTED, " ").split("\n");
 }
 function isGeneratedHeader(lines2) {
   const words = commentText(lines2);
@@ -1343,12 +1343,13 @@ function listingGeneratorOf(lines2) {
 function parseGeneratorListing(text) {
   return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !line.startsWith("#"));
 }
-var HEADER_LINES, MAX_LINE, COMMENT_START, MARKERS, CLAIM, HANDS_OFF, LISTING_GENERATORS, GENERATOR_LISTINGS;
+var HEADER_LINES, MAX_LINE, QUOTED, COMMENT_START, MARKERS, CLAIM, HANDS_OFF, LISTING_GENERATORS, GENERATOR_LISTINGS;
 var init_generated_header = __esm({
   "../../packages/core/src/generated-header.ts"() {
     "use strict";
     HEADER_LINES = 30;
     MAX_LINE = 300;
+    QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”/g;
     COMMENT_START = /^(?:\/\/+|\/\*+|\*+|#+|<!--|--|;+|%|'|"""|'''|\(\*|\{-|rem\b)/i;
     MARKERS = [
       // Go's convention (golang.org/s/generatedcode), also used by protoc, sqlc, ent, Kiota and Speakeasy.
@@ -2269,9 +2270,11 @@ function parseUnifiedDiff(diffText) {
       if (current.binary) kinds.push("binary");
       if (current.deleted) kinds.push("deleted");
       const head = current.deleted ? current.oldHead : current.newHead;
-      const headSeen = !current.binary && (head[0] !== void 0 || current.created && current.hunks === 0);
       const headLines = Array.from(head, (text) => text ?? "");
-      const header = headSeen ? isGeneratedHeader(headLines) ? "generated" : "plain" : void 0;
+      const sawLineOne = !current.binary && (head[0] !== void 0 || current.created && current.hunks === 0);
+      const sawWindow = current.created || current.deleted || Array.from({ length: HEADER_LINES }, (_, index) => head[index]).every((text) => text !== void 0);
+      const generatedHead = sawLineOne && isGeneratedHeader(headLines);
+      const header = generatedHead ? "generated" : sawLineOne && sawWindow ? "plain" : void 0;
       const generator = header === "generated" ? listingGeneratorOf(headLines) : null;
       if (header === "generated") kinds.push("marked");
       if (current.hunks > 0 && !current.binary && current.removed.join("") === current.added.join("")) kinds.push("whitespace");

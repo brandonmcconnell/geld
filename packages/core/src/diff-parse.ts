@@ -160,9 +160,13 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       if (current.binary) kinds.push('binary');
       if (current.deleted) kinds.push('deleted');
       const head = current.deleted ? current.oldHead : current.newHead;
-      const headSeen = !current.binary && (head[0] !== undefined || (current.created && current.hunks === 0));
       const headLines = Array.from(head, (text) => text ?? '');
-      const header: FileStats['header'] = headSeen ? (isGeneratedHeader(headLines) ? 'generated' : 'plain') : undefined;
+      const sawLineOne = !current.binary && (head[0] !== undefined || (current.created && current.hunks === 0));
+      // A marker found counts however much of the header shows; "plain" needs all of it: a new or deleted file is
+      // whole in the diff, an edited one only when every line of the window is (a marker can follow a licence block).
+      const sawWindow = current.created || current.deleted || Array.from({ length: HEADER_LINES }, (_, index) => head[index]).every((text) => text !== undefined);
+      const generatedHead = sawLineOne && isGeneratedHeader(headLines);
+      const header: FileStats['header'] = generatedHead ? 'generated' : sawLineOne && sawWindow ? 'plain' : undefined;
       const generator = header === 'generated' ? listingGeneratorOf(headLines) : null;
       if (header === 'generated') kinds.push('marked');
       if (current.hunks > 0 && !current.binary && current.removed.join('') === current.added.join('')) kinds.push('whitespace');

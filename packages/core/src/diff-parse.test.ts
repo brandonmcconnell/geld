@@ -70,7 +70,7 @@ describe('parseUnifiedDiff', () => {
   });
 
   it('counts additions and deletions across multiple hunks', () => {
-    expect(files[0]).toEqual({ path: 'src/a.ts', additions: 3, deletions: 2, status: 'modified', header: 'plain' });
+    expect(files[0]).toEqual({ path: 'src/a.ts', additions: 3, deletions: 2, status: 'modified' });
   });
 
   it('does not mistake in-hunk lines for file headers', () => {
@@ -88,7 +88,7 @@ describe('parseUnifiedDiff', () => {
 
   it('spots mode-only and whitespace-only changes', () => {
     expect(files[5]).toEqual({ path: 'scripts/run.sh', additions: 0, deletions: 0, status: 'modified', kinds: ['modes'] });
-    expect(files[6]).toEqual({ path: 'src/indent.ts', additions: 2, deletions: 2, status: 'modified', kinds: ['whitespace'], ignoringWhitespace: { additions: 0, deletions: 0 }, header: 'plain' });
+    expect(files[6]).toEqual({ path: 'src/indent.ts', additions: 2, deletions: 2, status: 'modified', kinds: ['whitespace'], ignoringWhitespace: { additions: 0, deletions: 0 } });
   });
 
   it('counts each file as `git diff -w` would, beside the raw counts, only when they differ', () => {
@@ -164,11 +164,12 @@ describe('parseUnifiedDiff', () => {
       '',
     ].join('\n');
     const [client, proto, types, app] = parseUnifiedDiff(diff);
+    // The diff shows lines 1 and 2 of an edited file only: its marker may come later, so it says nothing.
+    expect(app?.header).toBeUndefined();
     expect(client).toMatchObject({ header: 'generated', kinds: ['marked'] });
     expect(proto).toMatchObject({ header: 'generated', kinds: ['deleted', 'marked'] });
     expect(types?.header).toBeUndefined();
     expect(types?.kinds).toBeUndefined();
-    expect(app).toMatchObject({ header: 'plain' });
     expect(app?.kinds).toBeUndefined();
   });
 

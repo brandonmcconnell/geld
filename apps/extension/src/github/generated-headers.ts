@@ -16,18 +16,22 @@ const MAX_READS = 300;
 /** Listing probes per head: one per folder above a generated file, deepest first, until one is found. */
 const MAX_PROBES = 40;
 const MAX_DEPTH = 8;
-const MAX_LISTING = 1_000_000;
+const MAX_LISTING = 512 * 1024;
+/** A read that has not finished by then gives its slot back. */
+const READ_TIMEOUT_MS = 10_000;
 const PARALLEL = 6;
 /** How long the header waits for the reads before it settles without the ones still out. */
 const WAIT_MS = 4000;
 
-type Answer = { readonly state: 'generated'; readonly generator: ListingGenerator | null } | { readonly state: 'plain' } | { readonly state: 'failed' };
-/** A listing in one folder: what it names, relative to that folder, or nothing when the folder has none. */
-type Listing = ReadonlySet<string> | 'none';
+type Answer = ({ readonly state: 'generated'; readonly generator: ListingGenerator | null } | { readonly state: 'plain' } | { readonly state: 'failed' }) & { readonly at: number };
+/** A listing in one folder: what it names, relative to that folder, or nothing when the folder has none, and when it was read. */
+type Listing = { readonly names: ReadonlySet<string> | null; readonly at: number };
 
 const answers = new Map<string, Answer>();
 const listings = new Map<string, Listing>();
-const queued: { readonly key: string; readonly run: () => Promise<void> }[] = [];
+let queued: { readonly key: string; readonly head: string; readonly run: (signal: AbortSignal) => Promise<void> }[] = [];
+const inFlight = new Set<AbortController>();
+let currentHead: string | null = null;
 const asked = new Set<string>();
 /** Per head (`origin/repo@sha`): how many reads and probes were asked for, and when the first was. */
 const heads = new Map<string, { reads: number; probes: number; since: number }>();
@@ -44,8 +48,9 @@ function rawUrl({ origin, repo, sha }: HeaderContext, path: string): string {
   return `${origin}/${repo}/raw/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-async function readText(url: string, limit: number, range: boolean): Promise<string | null> {
-  const response = await pageFetch(url, { credentials: 'same-origin', redirect: 'follow', ...(range ? { headers: { Range: `bytes=0-${limit - 1}` } } : {}) });
+/** GitHub's raw route answers a `Range` with just those bytes, so even Firefox, whose `pageFetch` reads the body whole, gets no more. */
+async function readText(url: string, limit: number, signal: AbortSignal): Promise<string | null> {
+  const response = await pageFetch(url, { credentials: 'same-origin', redirect: 'follow', signal, headers: { Range: `bytes=0-${limit - 1}` } });
   if (!response.ok) return null;
   if (/text\/html/i.test(response.headers.get('content-type') ?? '')) return null;
   const reader = response.body?.getReader();
@@ -66,7 +71,12 @@ function pump(): void {
     const job = queued.shift();
     if (job === undefined) break;
     running += 1;
-    void job.run().finally(() => {
+    const controller = new AbortController();
+    inFlight.add(controller);
+    const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+    void job.run(controller.signal).finally(() => {
+      clearTimeout(timer);
+      inFlight.delete(controller);
       running -= 1;
       notify();
       pump();
@@ -85,29 +95,45 @@ function budget(head: string): { reads: number; probes: number; since: number } 
   return entry;
 }
 
-function ask(key: string, run: () => Promise<void>): void {
+function ask(key: string, head: string, run: (signal: AbortSignal) => Promise<void>): void {
   if (asked.has(key)) return;
   asked.add(key);
-  queued.push({ key, run });
+  queued.push({ key, head, run });
 }
 
-function readHeader(context: HeaderContext, key: string, path: string): Promise<void> {
-  return readText(rawUrl(context, path), HEAD_BYTES, true).then(
+/** Reads still queued are dropped and those out are cancelled: the reader left the page, or Geld stood down. */
+export function stopHeaderReads(): void {
+  for (const job of queued) asked.delete(job.key);
+  queued = [];
+  for (const controller of inFlight) controller.abort();
+  currentHead = null;
+}
+
+function readHeader(context: HeaderContext, key: string, path: string, signal: AbortSignal): Promise<void> {
+  return readText(rawUrl(context, path), HEAD_BYTES, signal).then(
     (text) => {
-      if (text === null) return void answers.set(key, { state: 'failed' });
+      const at = Date.now();
+      if (text === null) return void answers.set(key, { state: 'failed', at });
       const lines = text.split(/\r?\n/, HEADER_LINES);
-      answers.set(key, isGeneratedHeader(lines) ? { state: 'generated', generator: listingGeneratorOf(lines) } : { state: 'plain' });
+      answers.set(key, isGeneratedHeader(lines) ? { state: 'generated', generator: listingGeneratorOf(lines), at } : { state: 'plain', at });
     },
-    () => void answers.set(key, { state: 'failed' }),
+    () => {
+      // A read cancelled with its page is asked again if the page comes back.
+      if (signal.aborted) asked.delete(key);
+      else answers.set(key, { state: 'failed', at: Date.now() });
+    },
   );
 }
 
-function readListing(context: HeaderContext, key: string, folder: string, generator: ListingGenerator): Promise<void> {
+function readListing(context: HeaderContext, key: string, folder: string, generator: ListingGenerator, signal: AbortSignal): Promise<void> {
   const { listing } = GENERATOR_LISTINGS[generator];
   const path = folder === '' ? listing : `${folder}/${listing}`;
-  return readText(rawUrl(context, path), MAX_LISTING, false).then(
-    (text) => void listings.set(key, text === null ? 'none' : new Set(parseGeneratorListing(text))),
-    () => void listings.set(key, 'none'),
+  return readText(rawUrl(context, path), MAX_LISTING, signal).then(
+    (text) => void listings.set(key, { names: text === null ? null : new Set(parseGeneratorListing(text)), at: Date.now() }),
+    () => {
+      if (signal.aborted) asked.delete(key);
+      else listings.set(key, { names: null, at: Date.now() });
+    },
   );
 }
 
@@ -122,17 +148,27 @@ function foldersAbove(path: string): string[] {
 /**
  * The files with what their first lines say laid over, for those the diff could not tell (`FileStats.header` absent),
  * and the files a generator's listing names, starting the reads `wanted` asks for and calling `onChange` as answers
- * land. `pending` holds while a read is still out within `WAIT_MS` of the first, so the header can settle once.
+ * land. `pending` holds while a read is still out within `WAIT_MS` of the first. For the header (`settled`), answers
+ * that landed after that wait are left out, so the counts it settled on never change.
  */
 export function withHeaders(
   files: readonly FileStats[],
   context: HeaderContext,
   wanted: (file: FileStats) => boolean,
   onChange: () => void,
+  settled = false,
 ): { readonly files: readonly FileStats[]; readonly pending: boolean } {
   notify = onChange;
   const head = `${context.origin}/${context.repo}@${context.sha}`;
-  const waiting = (): boolean => Date.now() - (heads.get(head)?.since ?? 0) < WAIT_MS;
+  if (currentHead !== head) {
+    // Another page or push: what was queued for the last one is no longer wanted.
+    for (const job of queued) if (job.head !== head) asked.delete(job.key);
+    queued = queued.filter((job) => job.head === head);
+    currentHead = head;
+  }
+  const deadline = (): number => (heads.get(head)?.since ?? 0) + WAIT_MS;
+  const waiting = (): boolean => Date.now() < deadline();
+  const counts = (at: number): boolean => !settled || at <= deadline();
   let pending = false;
   const marked = (file: FileStats): FileStats => (file.kinds?.includes('marked') === true ? file : { ...file, header: 'generated', kinds: [...(file.kinds ?? []), 'marked'] });
 
@@ -140,61 +176,53 @@ export function withHeaders(
     if (file.header !== undefined || file.kinds?.includes('binary') === true) return file;
     const key = `${head}:${file.path}`;
     const answer = answers.get(key);
-    if (answer?.state === 'generated') return { ...marked(file), ...(answer.generator === null ? {} : { generator: answer.generator }) };
-    if (answer?.state === 'plain') return { ...file, header: 'plain' as const };
-    if (answer !== undefined) return file;
-    if (!asked.has(key) && wanted(file)) {
+    if (answer !== undefined && counts(answer.at)) {
+      if (answer.state === 'generated') return { ...marked(file), ...(answer.generator === null ? {} : { generator: answer.generator }) };
+      return answer.state === 'plain' ? { ...file, header: 'plain' as const } : file;
+    }
+    if (answer === undefined && !asked.has(key) && wanted(file)) {
       const entry = budget(head);
       if (entry.reads < MAX_READS) {
         entry.reads += 1;
-        ask(key, () => readHeader(context, key, file.path));
+        ask(key, head, (signal) => readHeader(context, key, file.path, signal));
       }
     }
-    if (asked.has(key) && waiting()) pending = true;
+    if (asked.has(key) && answer === undefined && waiting()) pending = true;
     return file;
   });
 
-  // Each listing generator's output folder: one the change touches the generator's own records in, else the nearest
-  // folder above one of its files that holds its listing.
   const listed = new Map<string, ReadonlySet<string>>();
+  /** Whether a folder's listing is known: read and named, or read and absent. Starts the read when not. */
+  const lookUp = (generator: ListingGenerator, folder: string): 'found' | 'none' | 'unknown' => {
+    const key = `${head}:${generator}:${folder}`;
+    const listing = listings.get(key);
+    if (listing !== undefined && counts(listing.at)) {
+      if (listing.names === null) return 'none';
+      listed.set(folder, listing.names);
+      return 'found';
+    }
+    if (listing === undefined && !asked.has(key)) {
+      const entry = budget(head);
+      if (entry.probes < MAX_PROBES) {
+        entry.probes += 1;
+        ask(key, head, (signal) => readListing(context, key, folder, generator, signal));
+      }
+    }
+    if (asked.has(key) && listing === undefined && waiting()) pending = true;
+    return 'unknown';
+  };
   for (const generator of LISTING_GENERATORS) {
+    // A change inside the generator's own records: the listing beside them.
     const records = `${GENERATOR_LISTINGS[generator].records}/`;
     for (const file of read) {
       const at = file.path.startsWith(records) ? 0 : file.path.indexOf(`/${records}`);
-      if (at === -1) continue;
-      const folder = at === 0 ? '' : file.path.slice(0, at);
-      const key = `${head}:${generator}:${folder}`;
-      const listing = listings.get(key);
-      if (listing === undefined) {
-        const entry = budget(head);
-        if (!asked.has(key) && entry.probes < MAX_PROBES) {
-          entry.probes += 1;
-          ask(key, () => readListing(context, key, folder, generator));
-        }
-        if (asked.has(key) && waiting()) pending = true;
-      } else if (listing !== 'none') listed.set(folder, listing);
+      if (at !== -1) lookUp(generator, at === 0 ? '' : file.path.slice(0, at));
     }
   }
   for (const file of read) {
+    // A file whose header names the generator: the nearest listing in the folders above it, deepest first.
     if (file.generator === undefined || file.header !== 'generated') continue;
-    for (const folder of foldersAbove(file.path)) {
-      const key = `${head}:${file.generator}:${folder}`;
-      const listing = listings.get(key);
-      if (listing === undefined) {
-        const entry = budget(head);
-        if (!asked.has(key) && entry.probes < MAX_PROBES) {
-          entry.probes += 1;
-          const generator = file.generator;
-          ask(key, () => readListing(context, key, folder, generator));
-        }
-        if (asked.has(key) && waiting()) pending = true;
-        break;
-      }
-      if (listing !== 'none') {
-        listed.set(folder, listing);
-        break;
-      }
-    }
+    for (const folder of foldersAbove(file.path)) if (lookUp(file.generator, folder) !== 'none') break;
   }
 
   pump();
