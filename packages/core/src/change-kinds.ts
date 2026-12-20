@@ -4,12 +4,13 @@
  * permission flip, a binary blob, a deleted file, whitespace-only or
  * comment-only edits (the groups of the built-in "Trivial changes" category),
  * or a diff so large GitHub does not render it either (its own "Large diffs"
- * category, because a huge diff is often the real work). Unlike every other
+ * category, because a huge diff is often the real work), and a file whose
+ * header says a tool wrote it (Generated's "Marked as generated", `generated-header.ts`). Unlike every other
  * group they are decided from what the diff says about the file, not from its
  * path, so their pattern lists are empty and the matcher consults {@link FileFacts}.
  */
 
-export const CHANGE_KIND_IDS = ['renames', 'modes', 'binary', 'deleted', 'whitespace', 'comments', 'large'] as const;
+export const CHANGE_KIND_IDS = ['renames', 'modes', 'binary', 'deleted', 'whitespace', 'comments', 'large', 'marked'] as const;
 export type ChangeKindId = (typeof CHANGE_KIND_IDS)[number];
 
 export function isChangeKindId(value: unknown): value is ChangeKindId {

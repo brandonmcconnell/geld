@@ -2,7 +2,7 @@ import { applyTrackerLinks,removeTrackerLinks } from './tracker-links';
 import { applyAttachmentLightbox, removeAttachmentLightbox } from './attachment-lightbox';
 import { applyRelatedLinks, reassertRelatedLinks, relatedLinksDrawn, removeRelatedLinks } from './related-links';
 import type { Catalog, HiddenCategory } from '@geld/core';
-import { BUNDLED_CATALOG, CATEGORY_IDS, hidCounterFor, isAutoViewed, testSyntaxesFrom } from '@geld/core';
+import { BUNDLED_CATALOG, CATEGORY_IDS, commentSyntaxFor, hidCounterFor, isAutoViewed, testSyntaxesFrom } from '@geld/core';
 import type { TestSyntax } from '@geld/core';
 import type { ChangeTotals } from '@geld/core';
 import { subtractTotals } from '@geld/core';
@@ -64,6 +64,7 @@ import { setFlowSource } from './review/flow';
 import { applyCommentRows, clearCommentRows } from './ui/comment-rows';
 import { applyTestFolds, clearTestFolds, forgetLinkedFold, hasHiddenLines } from './ui/test-folds';
 import { wholeFile } from './whole-file';
+import { withHeaders } from './generated-headers';
 import { removeHiddenSection, renderHiddenSection } from './ui/hidden-section';
 import { applyVirtualHiddenStyles, ATTR_VIRTUAL, removeVirtualHiddenStyles } from './ui/virtual-hidden';
 import { detachBreakdownTooltip, removeTooltipElement } from './ui/tooltip';
@@ -1098,7 +1099,16 @@ export class GeldController {
     if ((!matcher.usesChangeKinds && !this.settings.hideCommentLines) || page.diffUrl === null) return;
     const sha = this.diffShaFor(page, url);
     const state = this.diffSource.request(page.diffUrl, sha, 'page');
-    if (state.status === 'ready') this.diffFacts = new Map(state.files.map((file) => [file.path, file] as const));
+    if (state.status === 'ready') this.diffFacts = new Map(this.withMarkedHeaders(page, url, matcher, state.files).files.map((file) => [file.path, file] as const));
+  }
+
+  /** The page's diff with what generated files' first lines say (Generated's "Marked as generated", `generated-headers.ts`). */
+  private withMarkedHeaders(page: PageInfo, url: URL, matcher: PathMatcher, files: readonly FileStats[]): { readonly files: readonly FileStats[]; readonly pending: boolean } {
+    const sha = this.diffShaFor(page, url);
+    const repo = repoFromPathname(url.pathname);
+    if (!matcher.claimsKind('marked') || sha === null || repo === null) return { files, pending: false };
+    // A marker is a comment, so a file in a language with none (JSON, images) is never read.
+    return withHeaders(files, { origin: url.origin, repo, sha }, (file) => commentSyntaxFor(file.path) !== null && matcher.categorizeFile(file) === null, () => this.schedule());
   }
 
   /** Matchers are cached per repository because custom patterns can be repo-scoped. */
@@ -1925,8 +1935,12 @@ export class GeldController {
     } else if (page.diffUrl !== null && groups.length > 0 && (sha !== null || !domIsComplete)) {
       // The page's own diff: first in line whether or not its head SHA has been read yet.
       const state = this.diffSource.request(page.diffUrl, sha, 'page');
-      if (state.status === 'ready') {
-        const fromDiff = breakdownFromFiles(filesCountedLike(state.files, allTotals), matcher, this.settings.hideCommentLines, view?.filteredPaths ?? null);
+      // Generated files the diff shows no header of are read first, briefly, so the header still changes once.
+      const marked = state.status === 'ready' ? this.withMarkedHeaders(page, url, matcher, state.files) : null;
+      if (marked?.pending === true) {
+        this.headerGroups = [];
+      } else if (state.status === 'ready' && marked !== null) {
+        const fromDiff = breakdownFromFiles(filesCountedLike(marked.files, allTotals), matcher, this.settings.hideCommentLines, view?.filteredPaths ?? null);
         headerHidden = fromDiff.hidden;
         // GitHub's header gives the line counts but no file count (that is on the Files tab); the diff knows it, so
         // the tooltip's Essential and Total rows can say "N files" like the category rows between them.
