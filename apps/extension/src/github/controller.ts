@@ -2,7 +2,7 @@ import { applyTrackerLinks,removeTrackerLinks } from './tracker-links';
 import { applyAttachmentLightbox, removeAttachmentLightbox } from './attachment-lightbox';
 import { applyRelatedLinks, reassertRelatedLinks, relatedLinksDrawn, removeRelatedLinks } from './related-links';
 import type { Catalog, HiddenCategory } from '@geld/core';
-import { BUNDLED_CATALOG, CATEGORY_IDS, commentSyntaxFor, hidCounterFor, isAutoViewed, testSyntaxesFrom } from '@geld/core';
+import { BUNDLED_CATALOG, CATEGORY_IDS, hidCounterFor, isAutoViewed, mayCarryHeader, testSyntaxesFrom } from '@geld/core';
 import type { TestSyntax } from '@geld/core';
 import type { ChangeTotals } from '@geld/core';
 import { subtractTotals } from '@geld/core';
@@ -1109,7 +1109,7 @@ export class GeldController {
     const repo = repoFromPathname(url.pathname);
     if (!matcher.claimsKind('marked') || sha === null || repo === null) return { files, pending: false };
     // A marker is a comment, so a file in a language with none (JSON, images) is never read.
-    return withHeaders(files, { origin: url.origin, repo, sha }, (file) => commentSyntaxFor(file.path) !== null && matcher.categorizeFile(file) === null, () => this.schedule(), settled);
+    return withHeaders(files, { origin: url.origin, repo, sha }, (file) => mayCarryHeader(file.path) && matcher.categorizeFile(file) === null, () => this.schedule(), settled);
   }
 
   /** Matchers are cached per repository because custom patterns can be repo-scoped. */
