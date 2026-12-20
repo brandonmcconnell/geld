@@ -28,6 +28,9 @@ const BLOCKS: readonly (readonly [RegExp, string])[] = [
   [/^\{-/, '-}'],
 ];
 
+/** Lines that may stand before a header: a directive, a PHP or XML opening, Kotlin's file annotations. */
+const PREAMBLE = /^(?:['"]use [a-z ]+['"];?|<\?php\b.*|<\?xml\b.*\?>|@file:.*)$/i;
+
 const COMMENT_END = /(?:\*\/\}?|-->|-\}|\*\)|"""|''')\s*$/;
 
 /** One line that says it all. */
@@ -61,13 +64,26 @@ const HANDS_OFF = /\b(?:do not|don'?t|never) (?:edit|modify|change|make (?:direc
 function commentText(lines: readonly string[]): string[] {
   const words: string[] = [];
   let closing: string | null = null;
-  for (const line of lines.slice(0, HEADER_LINES)) {
+  let frontMatter = false;
+  for (const [index, line] of lines.slice(0, HEADER_LINES).entries()) {
     const text = line.trim();
     const inBlock = closing !== null;
+    if (frontMatter) {
+      if (text === '---') frontMatter = false;
+      continue;
+    }
     if (closing !== null) {
       if (text.includes(closing)) closing = null;
+    } else if (text.length === 0 || PREAMBLE.test(text)) {
+      continue;
+    } else if (index === 0 && text === '---') {
+      // Markdown's front matter, before a header in a comment.
+      frontMatter = true;
+      continue;
+    } else if (!COMMENT_START.test(text)) {
+      // The header is the comments a file opens with: past its first line of code (a string holding "/* … */" too), none.
+      break;
     } else {
-      if (!COMMENT_START.test(text)) continue;
       const block = BLOCKS.find(([open]) => open.test(text));
       if (block !== undefined && !text.replace(block[0], '').includes(block[1])) closing = block[1];
     }
