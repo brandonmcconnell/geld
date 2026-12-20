@@ -167,4 +167,19 @@ describe('withHeaders', () => {
     expect(withHeaders(fresh, freshContext, () => true, () => undefined, true).files[0]?.kinds).toEqual(['marked']);
     vi.useRealTimers();
   });
+
+  it('keeps cached answers in the header after a stop that needs no new reads', async () => {
+    const cachedContext = { ...context, sha: 'cache1' };
+    bodies.set('https://github.com/acme/app/raw/cache1/gen/b.ts', '// @generated\n');
+    hold = Promise.resolve();
+    const files: FileStats[] = [{ path: 'gen/b.ts', additions: 1, deletions: 0 }];
+    withHeaders(files, cachedContext, () => true, () => undefined, true);
+    await settle();
+    await settle();
+    expect(withHeaders(files, cachedContext, () => true, () => undefined, true).files[0]?.kinds).toEqual(['marked']);
+    stopHeaderReads();
+    const after = withHeaders(files, cachedContext, () => true, () => undefined, true);
+    expect(after.pending).toBe(false);
+    expect(after.files[0]?.kinds).toEqual(['marked']);
+  });
 });

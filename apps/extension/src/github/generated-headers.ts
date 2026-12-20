@@ -175,7 +175,9 @@ export function withHeaders(
     queued = queued.filter((job) => job.head === head);
     currentHead = head;
   }
-  const deadline = (): number => (heads.get(head)?.since ?? 0) + WAIT_MS;
+  // Every head has a wait from its first look, cached answers or not: without one the header would take none of them.
+  const wait = budget(head);
+  const deadline = (): number => wait.since + WAIT_MS;
   const waiting = (): boolean => Date.now() < deadline();
   const counts = (at: number): boolean => !settled || at <= deadline();
   let pending = false;
