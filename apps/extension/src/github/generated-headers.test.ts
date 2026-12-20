@@ -140,4 +140,31 @@ describe('withHeaders', () => {
     await settle();
     expect(fetched.length - before).toBe(6);
   });
+
+  it('records a read that timed out, so it is not asked again, and starts a fresh wait after a stop', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const slowContext = { ...context, sha: 'slow01' };
+    let release: () => void = () => undefined;
+    hold = new Promise((resolve) => (release = resolve));
+    const files: FileStats[] = [{ path: 'gen/slow.ts', additions: 1, deletions: 0 }];
+    const before = fetched.length;
+    withHeaders(files, slowContext, () => true, () => undefined, true);
+    await vi.advanceTimersByTimeAsync(10_001);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    withHeaders(files, slowContext, () => true, () => undefined, true);
+    expect(fetched.length - before).toBe(1);
+    // A rebuild for new settings: reads asked for afterwards count toward the header it settles.
+    const freshContext = { ...context, sha: 'fresh1' };
+    bodies.set('https://github.com/acme/app/raw/fresh1/gen/a.ts', '// @generated\n');
+    const fresh: FileStats[] = [{ path: 'gen/a.ts', additions: 1, deletions: 0 }];
+    withHeaders(fresh, freshContext, () => false, () => undefined, true);
+    vi.setSystemTime(Date.now() + 5000);
+    stopHeaderReads();
+    withHeaders(fresh, freshContext, () => true, () => undefined, true);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(withHeaders(fresh, freshContext, () => true, () => undefined, true).files[0]?.kinds).toEqual(['marked']);
+    vi.useRealTimers();
+  });
 });

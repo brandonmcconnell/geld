@@ -17,8 +17,12 @@ const MAX_READS = 300;
 const MAX_PROBES = 40;
 const MAX_DEPTH = 8;
 const MAX_LISTING = 512 * 1024;
-/** A read that has not finished by then gives its slot back. */
+/** A read that has not finished by then gives its slot back, and is not asked again for that head. */
 const READ_TIMEOUT_MS = 10_000;
+const TIMED_OUT = 'timed out';
+
+/** Cancelled with its page (asked again if it comes back), not timed out. */
+const cancelled = (signal: AbortSignal): boolean => signal.aborted && signal.reason !== TIMED_OUT;
 const PARALLEL = 6;
 /** How long the header waits for the reads before it settles without the ones still out. */
 const WAIT_MS = 4000;
@@ -73,7 +77,7 @@ function pump(): void {
     running += 1;
     const controller = new AbortController();
     inFlight.add(controller);
-    const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(TIMED_OUT), READ_TIMEOUT_MS);
     void job.run(controller.signal).finally(() => {
       clearTimeout(timer);
       inFlight.delete(controller);
@@ -101,11 +105,16 @@ function ask(key: string, head: string, run: (signal: AbortSignal) => Promise<vo
   queued.push({ key, head, run });
 }
 
-/** Reads still queued are dropped and those out are cancelled: the reader left the page, or Geld stood down. */
+/**
+ * Reads still queued are dropped and those out are cancelled: the reader left the page, or Geld stood down or is
+ * rebuilt for new settings. The next pass starts a fresh wait, so the header it settles takes the answers its new
+ * settings ask for, while those already in stay.
+ */
 export function stopHeaderReads(): void {
   for (const job of queued) asked.delete(job.key);
   queued = [];
   for (const controller of inFlight) controller.abort();
+  heads.clear();
   currentHead = null;
 }
 
@@ -119,7 +128,7 @@ function readHeader(context: HeaderContext, key: string, path: string, signal: A
     },
     () => {
       // A read cancelled with its page is asked again if the page comes back.
-      if (signal.aborted) asked.delete(key);
+      if (cancelled(signal)) asked.delete(key);
       else answers.set(key, { state: 'failed', at: Date.now() });
     },
   );
@@ -131,7 +140,7 @@ function readListing(context: HeaderContext, key: string, folder: string, genera
   return readText(rawUrl(context, path), MAX_LISTING, signal).then(
     (text) => void listings.set(key, { names: text === null ? null : new Set(parseGeneratorListing(text)), at: Date.now() }),
     () => {
-      if (signal.aborted) asked.delete(key);
+      if (cancelled(signal)) asked.delete(key);
       else listings.set(key, { names: null, at: Date.now() });
     },
   );
