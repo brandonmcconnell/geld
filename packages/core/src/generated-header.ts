@@ -65,14 +65,17 @@ function commentText(lines: readonly string[]): string[] {
   const words: string[] = [];
   let closing: string | null = null;
   let frontMatter = false;
+  let pastKeys = false;
   for (const [index, line] of lines.slice(0, HEADER_LINES).entries()) {
     const text = line.trim();
     const inBlock = closing !== null;
     if (frontMatter) {
-      // Front matter's keys are not a header, its `#` comments are: a YAML document opens with `---` too, and never
-      // closes it.
+      // The comments right after a leading `---` are a header (a YAML document opens with `---` too, and never closes
+      // it); from its first key on, a `#` line may be a string's (`description: |`), so none counts until it closes.
       if (text === '---') frontMatter = false;
-      else if (text.startsWith('#') && text.length <= MAX_LINE) words.push(text.replace(COMMENT_START, '').trim());
+      else if (text.startsWith('#') && !pastKeys) {
+        if (text.length <= MAX_LINE) words.push(text.replace(COMMENT_START, '').trim());
+      } else if (text.length > 0) pastKeys = true;
       continue;
     }
     if (closing !== null) {
