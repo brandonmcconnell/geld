@@ -93,7 +93,7 @@ export interface Catalog {
  * surfaces (`list-surfaces.ts`) change and
  * run `pnpm catalog:build` (which refuses a stale version) and `pnpm catalog:sign`.
  */
-export const CATALOG_VERSION = 20261027;
+export const CATALOG_VERSION = 20261220;
 
 /**
  * The oldest extension version that can read this catalog. Raise it (with
@@ -181,6 +181,8 @@ export const CATEGORIES: readonly BuiltInCategory[] = [
           '*.d.ts.map',
           '__generated__/',
           'generated/',
+          // Matching is case-sensitive, and Swift's OpenAPI generator, Apollo iOS and .NET tools write to `Generated/`.
+          'Generated/',
           '.generated/',
           'dist/',
           'build/',

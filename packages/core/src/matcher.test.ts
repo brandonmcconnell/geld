@@ -83,6 +83,25 @@ describe('built-in test detection', () => {
   });
 });
 
+describe('generated folders (Generated)', () => {
+  const generated = createMatcher({ ...DEFAULT_SETTINGS, categories: { generated: true } });
+
+  it.each([
+    'src/generated/client.ts',
+    // swift-openapi-generator's output, as committed in crumble-project/apple#13 (geld#713)
+    'apfelkern/Sources/apfelkern/Generated/Client.swift',
+    'apfelkern/Sources/apfelkern/Generated/Types.swift',
+    'apfelkern/Sources/apfelkern/Generated/Types+Operations.swift',
+    'App/GraphQL/Generated/Schema/SchemaMetadata.graphql.swift',
+  ])('hides %s', (path) => {
+    expect(generated.categorize(path)?.id).toBe('generated');
+  });
+
+  it.each(['Sources/App/GeneratedReport.swift', 'Sources/App/ReportGenerator.swift', 'docs/Generated.md'])('keeps %s', (path) => {
+    expect(generated.categorize(path)).toBeNull();
+  });
+});
+
 describe('migration snapshots (Generated)', () => {
   const generated = createMatcher({ ...DEFAULT_SETTINGS, categories: { generated: true } });
 

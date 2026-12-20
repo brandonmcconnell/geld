@@ -1,6 +1,6 @@
 {
   "geldCatalog": 1,
-  "version": 20261027,
+  "version": 20261220,
   "minExtensionVersion": "0.1.2",
   "categories": [
     {
@@ -243,6 +243,7 @@
             "*.d.ts.map",
             "__generated__/",
             "generated/",
+            "Generated/",
             ".generated/",
             "dist/",
             "build/",
