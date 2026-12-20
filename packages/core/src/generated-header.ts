@@ -69,7 +69,10 @@ function commentText(lines: readonly string[]): string[] {
     const text = line.trim();
     const inBlock = closing !== null;
     if (frontMatter) {
+      // Front matter's keys are not a header, its `#` comments are: a YAML document opens with `---` too, and never
+      // closes it.
       if (text === '---') frontMatter = false;
+      else if (text.startsWith('#') && text.length <= MAX_LINE) words.push(text.replace(COMMENT_START, '').trim());
       continue;
     }
     if (closing !== null) {
@@ -77,7 +80,7 @@ function commentText(lines: readonly string[]): string[] {
     } else if (text.length === 0 || PREAMBLE.test(text)) {
       continue;
     } else if (index === 0 && text === '---') {
-      // Markdown's front matter, before a header in a comment.
+      // Markdown's front matter, or a YAML document's start.
       frontMatter = true;
       continue;
     } else if (!COMMENT_START.test(text)) {
