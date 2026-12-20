@@ -2,7 +2,8 @@ import type { ChangeKindId } from './change-kinds';
 import type { CommentLines, CommentScanState, CommentSyntax } from './comment-lines';
 import { commentSyntaxFor, isCommentOnlyLine, newCommentScanState } from './comment-lines';
 import { canReadImports, importSpecifiers } from './file-flow';
-import { HEADER_LINES, isGeneratedHeader } from './generated-header';
+import type { ListingGenerator } from './generated-header';
+import { HEADER_LINES, isGeneratedHeader, listingGeneratorOf } from './generated-header';
 
 /** What happened to the file as a whole — the icon GitHub's file tree shows for it. */
 export type FileStatus = 'added' | 'deleted' | 'renamed' | 'modified';
@@ -50,6 +51,8 @@ export interface FileStats {
    * `marked` kind), else `plain`. Absent when the diff does not show line 1, so the extension may read it at the head.
    */
   readonly header?: 'generated' | 'plain';
+  /** The generator a `generated` header names when it lists its output (`GENERATOR_LISTINGS`), whose listing marks the rest. */
+  readonly generator?: ListingGenerator;
 }
 
 /**
@@ -158,7 +161,9 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       if (current.deleted) kinds.push('deleted');
       const head = current.deleted ? current.oldHead : current.newHead;
       const headSeen = !current.binary && (head[0] !== undefined || (current.created && current.hunks === 0));
-      const header: FileStats['header'] = headSeen ? (isGeneratedHeader(Array.from(head, (text) => text ?? '')) ? 'generated' : 'plain') : undefined;
+      const headLines = Array.from(head, (text) => text ?? '');
+      const header: FileStats['header'] = headSeen ? (isGeneratedHeader(headLines) ? 'generated' : 'plain') : undefined;
+      const generator = header === 'generated' ? listingGeneratorOf(headLines) : null;
       if (header === 'generated') kinds.push('marked');
       if (current.hunks > 0 && !current.binary && current.removed.join('') === current.added.join('')) kinds.push('whitespace');
       const commentCount = current.commentAdded.length + current.commentRemoved.length;
@@ -180,6 +185,7 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
         stats = { ...stats, ignoringWhitespace: { additions: current.wsAdditions, deletions: current.wsDeletions } };
       }
       if (header !== undefined) stats = { ...stats, header };
+      if (generator !== null) stats = { ...stats, generator };
       files.push(stats);
     }
     current = null;
