@@ -1676,7 +1676,7 @@ export class GeldController {
     if (searching) {
       const matches = new Map<string, number>([[CHANGES_SECTION_ID, visibleFiles]]);
       for (const [category, files] of byCategory) matches.set(category.id, files.length);
-      active = panelForSearch(home, [CHANGES_SECTION_ID, ...this.catalog.categories.map((category) => category.id)], matches);
+      active = panelForSearch(home, [CHANGES_SECTION_ID, ...matcher.activeCategories.map((category) => category.id)], matches);
     }
     if (active !== CHANGES_SECTION_ID && !present.has(active)) active = CHANGES_SECTION_ID;
     this.searchPanel = searching && active !== home ? { stateKey, panel: active } : null;
@@ -1696,7 +1696,8 @@ export class GeldController {
 
     removeTreeSection(host, present);
     let previous: HTMLElement | null = null;
-    for (const category of this.catalog.categories) {
+    // The reader's own categories too (`custom:<slug>`), in the order the header and the hidden section list them.
+    for (const category of matcher.activeCategories) {
       const files = byCategory.get(category);
       if (files === undefined) continue;
       previous = renderTreeSection(
