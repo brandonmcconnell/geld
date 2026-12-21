@@ -154,8 +154,8 @@ export interface GeldSettings {
    * line counts, on every tab (the Files changed tab's own button gives way to it).
    */
   readonly quickReview: boolean;
-  /** After a review sent from another tab, open the pull request's main page (the conversation, or the Overview), as GitHub does. */
-  readonly returnAfterReview: boolean;
+  /** After a review sent from Files changed, stay on the tab. Off, open the pull request's main page (the conversation, or the Overview), as GitHub does. */
+  readonly stayAfterReview: boolean;
   /**
    * Holding ⌘ (Ctrl off a Mac) turns the header's status pill into a 1-click
    * merge where GitHub would merge the pull request now. Off, the pill only
@@ -304,7 +304,7 @@ export const DEFAULT_SETTINGS: GeldSettings = {
   attachmentLightbox: true,
   relatedLinks: true,
   quickReview: true,
-  returnAfterReview: true,
+  stayAfterReview: true,
   holdToMerge: false,
   reportChecks: [],
   previewChecks: [],
@@ -573,7 +573,7 @@ export function normalizeSettings(value: unknown): GeldSettings {
     attachmentLightbox: bool(record, 'attachmentLightbox', DEFAULT_SETTINGS.attachmentLightbox),
     relatedLinks: bool(record, 'relatedLinks', DEFAULT_SETTINGS.relatedLinks),
     quickReview: bool(record, 'quickReview', DEFAULT_SETTINGS.quickReview),
-    returnAfterReview: bool(record, 'returnAfterReview', DEFAULT_SETTINGS.returnAfterReview),
+    stayAfterReview: bool(record, 'stayAfterReview', DEFAULT_SETTINGS.stayAfterReview),
     holdToMerge: bool(record, 'holdToMerge', DEFAULT_SETTINGS.holdToMerge),
     reportChecks: isStringArray(record.reportChecks) ? record.reportChecks : DEFAULT_SETTINGS.reportChecks,
     previewChecks: isStringArray(record.previewChecks) ? record.previewChecks : DEFAULT_SETTINGS.previewChecks,

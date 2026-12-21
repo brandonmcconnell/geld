@@ -34,7 +34,7 @@ export const USAGE_TOGGLES = [
   'errorReports',
   'prOverview',
   'quickReview',
-  'returnAfterReview',
+  'stayAfterReview',
   'holdToMerge',
   'collapseDescription',
   'attachmentLightbox',

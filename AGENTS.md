@@ -2427,9 +2427,10 @@ a git-ignored `apps/extension/web-ext.config.ts` with `disabled: false` brings t
   elsewhere screen readers hear what was sent ("Approved", "Changes requested", "Review submitted"), the pending count goes to none when they went with it, and the conversation is caught up (`catchUpAfterPost`) so the review shows without a reload.
   Verified on brandonmcconnell/geld#68 with the harness answering the request itself (`block` command), so nothing was posted;
   the success response's body was not seen.
-  **A review sent from another tab then opens the pull request's own page** (`returnAfterReview`, Experiments, on by default, `mainPageOf`), as GitHub's own review dialog does (asked for in geld#429): Files changed, Commits or Checks go to `/owner/repo/pull/N`, which is the conversation or the Overview by the reader's own preference, so it replaces Files changed's reload too.
+  **A review sent from Files changed stays there unless the reader asks otherwise** (`stayAfterReview`, Experiments, on by default, geld#429): turned off, a review of any kind (approve, request changes, comment) opens the pull request's own page once it goes through (`mainPageOf`, `/owner/repo/pull/N`, the conversation or the Overview by the reader's own preference), as GitHub's own review dialog does, in place of Files changed's reload.
+  Every other tab stays whatever the setting.
+  The page is read from the address when the review lands, since the reader may have left Files changed while it was on its way.
   The `overview` parameter is kept when the address carries one, since GitHub's own tab links drop it and the reader who opted out for the visit would land on the Overview again.
-  On the conversation or the Overview the reader stays where they are, as above.
   In the tab bar GitHub floats the counts right and drops their line with 12px of top padding;
   a 26px group in that 18px line grew the box to the border (a layout shift, and the button over the tab border), so the box holding both (`[data-geld-quick-review-host]` on GitHub's `rightContentWrapper`) is the tab bar's 40px with no padding and both centred on the tabs, and the button overhangs with `-4px` vertical margins wherever else it lands, 8px before the counts.
   Panel rules carry both `.Overlay` and the panel class, and pin `right`/`bottom` to `auto`: Primer's own `.Overlay` comes later in the cascade and won the tie (full width, in flow), and something stretched it to the viewport bottom.

@@ -70,8 +70,8 @@ export interface QuickReviewContext {
   readonly digest?: boolean;
   /** Whether a held ⌘ (Ctrl) turns the status pill into a 1-click merge (`holdToMerge`). */
   readonly holdToMerge?: boolean;
-  /** Whether a review sent from another tab opens the pull request's main page once it is in (`returnAfterReview`). */
-  readonly returnAfterReview?: boolean;
+  /** Whether a review sent from Files changed leaves the reader there (`stayAfterReview`); false opens the pull request's main page once it is in. */
+  readonly stayAfterReview?: boolean;
 }
 
 const GROUP_CLASS = 'geld-quick-review';
@@ -2220,7 +2220,7 @@ function showSubmitted(state: Mounted, pullPath: string, event: ReviewEvent, bod
   // A new verdict replaces the reader's standing one, as GitHub counts reviews; a comment leaves it standing.
   showOwnReview(state, event);
   // Read from the address, not the last pass: the reader may have gone to the conversation while the review was on its way.
-  if (state.context.returnAfterReview === true && describePage(new URL(window.location.href)).kind !== 'pull-conversation') {
+  if (state.context.stayAfterReview === false && describePage(new URL(window.location.href)).kind === 'pull-files') {
     window.location.assign(mainPageOf(pullPath, window.location.search));
     return;
   }

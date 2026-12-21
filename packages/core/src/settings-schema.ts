@@ -589,9 +589,9 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
       },
       {
         kind: 'toggle',
-        key: 'returnAfterReview',
-        label: 'Go to the conversation after a review',
-        description: 'Once a review sent from Files changed, Commits or Checks goes through, open the pull request’s conversation (or its Overview), as GitHub does. Off, you stay on the tab.',
+        key: 'stayAfterReview',
+        label: 'Stay on Files changed after a review',
+        description: 'After you approve, request changes or comment from Files changed, stay on the tab. Off, the pull request’s conversation (or its Overview) opens once the review goes through, as GitHub does.',
         popup: false,
       },
       {
