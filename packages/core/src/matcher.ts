@@ -38,6 +38,8 @@ export interface PathMatcher {
   readonly activeCategories: readonly HiddenCategory[];
   /** Whether {@link categorizeFile} can say more than {@link categorize}: the Trivial changes category is on with at least one kind. */
   readonly usesChangeKinds: boolean;
+  /** Whether a category that is on claims this kind (its group on too), so a fact worth reading for it. */
+  claimsKind(kind: ChangeKindId): boolean;
 }
 
 const NEVER_MATCH: PathMatcher = {
@@ -47,6 +49,7 @@ const NEVER_MATCH: PathMatcher = {
   explainFile: () => ({ category: null, rescuedBy: null }),
   activeCategories: [],
   usesChangeKinds: false,
+  claimsKind: () => false,
 };
 
 interface ScopedPatterns {
@@ -194,6 +197,7 @@ export function createMatcher(settings: GeldSettings, repo: string | null = null
   return {
     activeCategories: compiled.map((entry) => entry.category),
     usesChangeKinds,
+    claimsKind: (kind) => compiled.some((entry) => entry.kinds.has(kind)),
     explain,
     explainFile,
     categorize,

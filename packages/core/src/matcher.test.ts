@@ -83,22 +83,25 @@ describe('built-in test detection', () => {
   });
 });
 
-describe('generated folders (Generated)', () => {
+describe('files marked as generated (Generated)', () => {
   const generated = createMatcher({ ...DEFAULT_SETTINGS, categories: { generated: true } });
 
-  it.each([
-    'src/generated/client.ts',
-    // swift-openapi-generator's output, as committed in crumble-project/apple#13 (geld#713)
-    'apfelkern/Sources/apfelkern/Generated/Client.swift',
-    'apfelkern/Sources/apfelkern/Generated/Types.swift',
-    'apfelkern/Sources/apfelkern/Generated/Types+Operations.swift',
-    'App/GraphQL/Generated/Schema/SchemaMetadata.graphql.swift',
-  ])('hides %s', (path) => {
-    expect(generated.categorize(path)?.id).toBe('generated');
+  it('hides a file whose header says a tool wrote it, wherever it lives, and nothing by a folder named Generated', () => {
+    // swift-openapi-generator's output in crumble-project/apple#13 (geld#713).
+    const path = 'apfelkern/Sources/apfelkern/Generated/Client.swift';
+    expect(generated.categorize(path)).toBeNull();
+    expect(generated.categorizeFile({ path })).toBeNull();
+    expect(generated.categorizeFile({ path, kinds: ['marked'] })?.id).toBe('generated');
+    expect(generated.categorizeFile({ path: 'Sources/App/Networking.swift', kinds: ['marked'] })?.id).toBe('generated');
+    expect(generated.categorize('src/generated/client.ts')?.id).toBe('generated');
   });
 
-  it.each(['Sources/App/GeneratedReport.swift', 'Sources/App/ReportGenerator.swift', 'docs/Generated.md'])('keeps %s', (path) => {
-    expect(generated.categorize(path)).toBeNull();
+  it('is off with its group, and a rescue still wins', () => {
+    const off = createMatcher({ ...DEFAULT_SETTINGS, categories: { generated: true }, groups: { 'generated/marked': false } });
+    expect(off.categorizeFile({ path: 'Sources/Client.swift', kinds: ['marked'] })).toBeNull();
+    const rescued = createMatcher({ ...DEFAULT_SETTINGS, categories: { generated: true }, categoryPatterns: { generated: ['!Sources/Client.swift'] } });
+    expect(rescued.categorizeFile({ path: 'Sources/Client.swift', kinds: ['marked'] })).toBeNull();
+    expect(matcher.categorizeFile({ path: 'Sources/Client.swift', kinds: ['marked'] })).toBeNull();
   });
 });
 

@@ -2,6 +2,8 @@ import type { ChangeKindId } from './change-kinds';
 import type { CommentLines, CommentScanState, CommentSyntax } from './comment-lines';
 import { commentSyntaxFor, isCommentOnlyLine, newCommentScanState } from './comment-lines';
 import { canReadImports, importSpecifiers } from './file-flow';
+import type { ListingGenerator } from './generated-header';
+import { HEADER_LINES, isGeneratedHeader, listingGeneratorOf } from './generated-header';
 
 /** What happened to the file as a whole — the icon GitHub's file tree shows for it. */
 export type FileStatus = 'added' | 'deleted' | 'renamed' | 'modified';
@@ -43,13 +45,21 @@ export interface FileStats {
    * entries written before this existed).
    */
   readonly ignoringWhitespace?: { readonly additions: number; readonly deletions: number };
+  /**
+   * What the file's first lines say, when the diff shows its line 1 (the file's own for a surviving file, the old side's
+   * for a deleted one): `generated` when they carry a generator's marker (`isGeneratedHeader`, which also adds the
+   * `marked` kind), else `plain`. Absent when the diff does not show line 1, so the extension may read it at the head.
+   */
+  readonly header?: 'generated' | 'plain';
+  /** The generator a `generated` header names when it lists its output (`GENERATOR_LISTINGS`), whose listing marks the rest. */
+  readonly generator?: ListingGenerator;
 }
 
 /**
  * Raised whenever `parseUnifiedDiff` learns a new fact: a cached diff parsed by an earlier version is shown, and read
  * again in the background (the extension's `DiffCache`).
  */
-export const DIFF_PARSE_VERSION = 2;
+export const DIFF_PARSE_VERSION = 3;
 
 /** Above this many comment-only lines in one file the list is dropped (the `comments` kind still applies). */
 const MAX_COMMENT_LINES = 2000;
@@ -125,6 +135,9 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
     hunkNew: string[];
     wsAdditions: number;
     wsDeletions: number;
+    /** The first `HEADER_LINES` lines of each side, by line number, as far as the diff shows them. */
+    oldHead: string[];
+    newHead: string[];
   }
   let current: Current | null = null;
   let inHunk = false;
@@ -146,6 +159,16 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       if (current.modeChanged && current.hunks === 0) kinds.push('modes');
       if (current.binary) kinds.push('binary');
       if (current.deleted) kinds.push('deleted');
+      const head = current.deleted ? current.oldHead : current.newHead;
+      const headLines = Array.from(head, (text) => text ?? '');
+      const sawLineOne = !current.binary && (head[0] !== undefined || (current.created && current.hunks === 0));
+      // A marker found counts however much of the header shows; "plain" needs all of it: a new or deleted file is
+      // whole in the diff, an edited one only when every line of the window is (a marker can follow a licence block).
+      const sawWindow = current.created || current.deleted || Array.from({ length: HEADER_LINES }, (_, index) => head[index]).every((text) => text !== undefined);
+      const generatedHead = sawLineOne && isGeneratedHeader(headLines);
+      const header: FileStats['header'] = generatedHead ? 'generated' : sawLineOne && sawWindow ? 'plain' : undefined;
+      const generator = header === 'generated' ? listingGeneratorOf(headLines) : null;
+      if (header === 'generated') kinds.push('marked');
       if (current.hunks > 0 && !current.binary && current.removed.join('') === current.added.join('')) kinds.push('whitespace');
       const commentCount = current.commentAdded.length + current.commentRemoved.length;
       if (commentCount > 0 && commentCount === current.additions + current.deletions) kinds.push('comments');
@@ -165,6 +188,8 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       if (!current.binary && (current.wsAdditions !== current.additions || current.wsDeletions !== current.deletions)) {
         stats = { ...stats, ignoringWhitespace: { additions: current.wsAdditions, deletions: current.wsDeletions } };
       }
+      if (header !== undefined) stats = { ...stats, header };
+      if (generator !== null) stats = { ...stats, generator };
       files.push(stats);
     }
     current = null;
@@ -202,6 +227,8 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
               hunkNew: [],
               wsAdditions: 0,
               wsDeletions: 0,
+              oldHead: [],
+              newHead: [],
             };
       inHunk = false;
       continue;
@@ -244,6 +271,7 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       current.added.push(text.replace(WHITESPACE, ''));
       current.hunkNew.push(text.replace(WHITESPACE, ''));
       current.newSide?.at(-1)?.push(text);
+      if (current.newLine <= HEADER_LINES) current.newHead[current.newLine - 1] = text;
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.newState)) current.commentAdded.push(current.newLine);
       current.newLine += 1;
     } else if (line.startsWith('-')) {
@@ -252,6 +280,7 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       current.removed.push(text.replace(WHITESPACE, ''));
       current.hunkOld.push(text.replace(WHITESPACE, ''));
       current.oldSide?.at(-1)?.push(text);
+      if (current.oldLine <= HEADER_LINES) current.oldHead[current.oldLine - 1] = text;
       if (current.syntax !== null && isCommentOnlyLine(text, current.syntax, current.oldState)) current.commentRemoved.push(current.oldLine);
       current.oldLine += 1;
     } else if (line.startsWith(' ') || line === '') {
@@ -262,6 +291,8 @@ export function parseUnifiedDiff(diffText: string): readonly FileStats[] {
       current.hunkNew.push(stripped);
       current.oldSide?.at(-1)?.push(text);
       current.newSide?.at(-1)?.push(text);
+      if (current.oldLine <= HEADER_LINES) current.oldHead[current.oldLine - 1] = text;
+      if (current.newLine <= HEADER_LINES) current.newHead[current.newLine - 1] = text;
       if (current.syntax !== null) {
         isCommentOnlyLine(text, current.syntax, current.oldState);
         isCommentOnlyLine(text, current.syntax, current.newState);
