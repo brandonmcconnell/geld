@@ -628,6 +628,27 @@ describe('the tab bar button', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('stays on the conversation the reader went to while the review was on its way', async () => {
+    let answer: ((response: Response) => void) | null = null;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => (pathOf(input).endsWith('/submit_review') ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(new Response('{}', { status: 404 })))));
+    const assign = vi.fn();
+    const origin = window.location.origin;
+    const at = (pathname: string): void => {
+      vi.stubGlobal('location', { ...window.location, assign, reload: vi.fn(), pathname, hash: '', search: '', href: `${origin}${pathname}`, origin });
+    };
+    at('/acme/widgets/pull/13/changes');
+    applyQuickReview(true, { page: { kind: 'pull-files', diffUrl: null, stateKey: '/acme/widgets/pull/13' }, groups: [groupAt(counts())], headSha: () => SHA, returnAfterReview: true });
+    segment('approve').dispatchEvent(new MouseEvent('click', instant));
+    await settle();
+    at('/acme/widgets/pull/13');
+    if (answer === null) throw new Error('no request');
+    const resolve: (response: Response) => void = answer;
+    resolve(new Response('{}', { status: 200 }));
+    await settle();
+    await settle();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('stays put after a review on the main page, or with going back turned off', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     const assign = vi.fn();

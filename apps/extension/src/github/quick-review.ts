@@ -11,7 +11,7 @@ import { detectHeadSha } from './head-sha';
 import type { MergeActions, MergeBox, MergeMethod, StatusAction } from './merge-actions';
 import { actionErrorText, autoMergeRequest, awaitMergedState, closeRequest, draftRequest, fetchMergeBox, isStackRequest, METHOD_CONFIRM, METHOD_LABEL, mergeRequest, methodHint, partialMayWait, prefetchMergeBox, readMergeActions, queueRequest, readyRequest, rememberMethod, reopenRequest, settleStackMerge, stackQueueRequest, viewerVerdict } from './merge-actions';
 import type { PageInfo } from './page';
-import { pullRequestStateWords } from './page';
+import { describePage, pullRequestStateWords } from './page';
 import { headerReactSettled, reactSettled } from './react-hydration';
 import type { PendingComment } from './pending-review';
 import { discardPendingReview, fetchPendingComments, linkOnFilesTab, pendingCountOnPage } from './pending-review';
@@ -2219,7 +2219,8 @@ function showSubmitted(state: Mounted, pullPath: string, event: ReviewEvent, bod
   showCommentKind(state);
   // A new verdict replaces the reader's standing one, as GitHub counts reviews; a comment leaves it standing.
   showOwnReview(state, event);
-  if (state.context.returnAfterReview === true && state.context.page.kind !== 'pull-conversation') {
+  // Read from the address, not the last pass: the reader may have gone to the conversation while the review was on its way.
+  if (state.context.returnAfterReview === true && describePage(new URL(window.location.href)).kind !== 'pull-conversation') {
     window.location.assign(mainPageOf(pullPath, window.location.search));
     return;
   }
