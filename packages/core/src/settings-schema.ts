@@ -589,6 +589,13 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
       },
       {
         kind: 'toggle',
+        key: 'returnAfterReview',
+        label: 'Go to the conversation after a review',
+        description: 'Once a review sent from Files changed, Commits or Checks goes through, open the pull request’s conversation (or its Overview), as GitHub does. Off, you stay on the tab.',
+        popup: false,
+      },
+      {
+        kind: 'toggle',
         key: 'holdToMerge',
         label: 'Hold ⌘ to merge from the status pill',
         description: 'While ⌘ (Ctrl on Windows and Linux) is held, the pull request’s status pill becomes a Merge button whenever GitHub would merge it now. Off, the pill only opens its menu of statuses.',

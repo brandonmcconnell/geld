@@ -144,6 +144,7 @@ const PERSONAL_KEYS = [
   'testSyntaxes',
   'attachmentLightbox',
   'relatedLinks',
+  'returnAfterReview',
 ] as const;
 
 /**

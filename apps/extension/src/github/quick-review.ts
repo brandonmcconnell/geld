@@ -70,6 +70,8 @@ export interface QuickReviewContext {
   readonly digest?: boolean;
   /** Whether a held ⌘ (Ctrl) turns the status pill into a 1-click merge (`holdToMerge`). */
   readonly holdToMerge?: boolean;
+  /** Whether a review sent from another tab opens the pull request's main page once it is in (`returnAfterReview`). */
+  readonly returnAfterReview?: boolean;
 }
 
 const GROUP_CLASS = 'geld-quick-review';
@@ -2202,6 +2204,12 @@ function afterSent(what: 'review' | 'comment', update: () => void): void {
   }
 }
 
+/** The pull request's own page, keeping `?overview=…`: GitHub's tab links drop it, and the reader who chose a view for this visit would lose it. */
+export function mainPageOf(pullPath: string, search: string): string {
+  const view = new URLSearchParams(search).get('overview');
+  return view === null ? pullPath : `${pullPath}?${new URLSearchParams({ overview: view }).toString()}`;
+}
+
 function showSubmitted(state: Mounted, pullPath: string, event: ReviewEvent, body: string): void {
   // An instant send leaves words saved in the box out on purpose: they stay for the next box.
   if (body !== '') clearDraft(pullPath, body);
@@ -2211,6 +2219,10 @@ function showSubmitted(state: Mounted, pullPath: string, event: ReviewEvent, bod
   showCommentKind(state);
   // A new verdict replaces the reader's standing one, as GitHub counts reviews; a comment leaves it standing.
   showOwnReview(state, event);
+  if (state.context.returnAfterReview === true && state.context.page.kind !== 'pull-conversation') {
+    window.location.assign(mainPageOf(pullPath, window.location.search));
+    return;
+  }
   const published = pendingCount(state) > 0;
   // Files changed still draws the comments just published as pending until it reloads; nothing else needs a reload.
   if (published && state.context.page.kind === 'pull-files') {

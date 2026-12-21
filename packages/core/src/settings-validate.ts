@@ -71,6 +71,7 @@ const BOOLEAN_KEYS = [
   'usageStats',
   'prOverview',
   'quickReview',
+  'returnAfterReview',
   'holdToMerge',
   'collapseDescription',
   'attachmentLightbox',

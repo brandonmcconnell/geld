@@ -4,7 +4,7 @@ import { syncCountsStandIn } from './header-stats';
 import { setTabCounts } from './tab-counts';
 import { rememberStatusHint, resetStatusHints } from './status-pill';
 import { snapshot as perfSnapshot } from '../lib/perf';
-import { applyQuickReview, applyReviewGroupHint, canSubmit, isInstantClick, pullPathOf, quickReviewStandBusy, reassertStatusPills, rememberReviewGroup, removeQuickReview, withdrawReviewGroupHint, reviewErrorText, segmentHint, submitReviewRequest, timelineCommentRequest } from './quick-review';
+import { applyQuickReview, applyReviewGroupHint, canSubmit, isInstantClick, mainPageOf, pullPathOf, quickReviewStandBusy, reassertStatusPills, rememberReviewGroup, removeQuickReview, withdrawReviewGroupHint, reviewErrorText, segmentHint, submitReviewRequest, timelineCommentRequest } from './quick-review';
 
 const SHA = 'a'.repeat(40);
 
@@ -606,6 +606,45 @@ describe('the tab bar button', () => {
     expect(reload).toHaveBeenCalled();
     expect(document.querySelector('.geld-quick-review__error')).toBeNull();
     expect(perfSnapshot().trail.some((entry) => entry.event.startsWith('error:quick-review:after-review:'))).toBe(true);
+  });
+
+  it('names the pull request’s own page, keeping the view the reader chose for this visit', () => {
+    expect(mainPageOf('/acme/widgets/pull/13', '')).toBe('/acme/widgets/pull/13');
+    expect(mainPageOf('/acme/widgets/pull/13', '?overview=false&w=1')).toBe('/acme/widgets/pull/13?overview=false');
+    expect(mainPageOf('/acme/widgets/pull/13', '?w=1')).toBe('/acme/widgets/pull/13');
+  });
+
+  it('goes to the pull request’s main page once a review from another tab is in, when asked to', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    window.history.replaceState(null, '', '/acme/widgets/pull/13/changes');
+    const assign = vi.fn();
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign, reload, pathname: window.location.pathname, hash: '', search: '', href: window.location.href, origin: window.location.origin });
+    applyQuickReview(true, { page: { kind: 'pull-files', diffUrl: null, stateKey: '/acme/widgets/pull/13' }, groups: [groupAt(counts())], headSha: () => SHA, returnAfterReview: true });
+    segment('approve').dispatchEvent(new MouseEvent('click', instant));
+    await settle();
+    await settle();
+    expect(assign).toHaveBeenCalledWith('/acme/widgets/pull/13');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('stays put after a review on the main page, or with going back turned off', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign, reload: vi.fn(), pathname: window.location.pathname, hash: '', search: '', href: window.location.href, origin: window.location.origin });
+    applyQuickReview(true, { page, groups: [groupAt(counts())], headSha: () => SHA, returnAfterReview: true });
+    segment('approve').dispatchEvent(new MouseEvent('click', instant));
+    await settle();
+    await settle();
+    expect(segment('approve').hasAttribute('data-current')).toBe(true);
+    removeQuickReview();
+    window.history.replaceState(null, '', '/acme/widgets/pull/7/changes');
+    vi.stubGlobal('location', { ...window.location, assign, reload: vi.fn(), pathname: window.location.pathname, hash: '', search: '', href: window.location.href, origin: window.location.origin });
+    applyQuickReview(true, { page: { kind: 'pull-files', diffUrl: null, stateKey: '/acme/widgets/pull/7' }, groups: [groupAt(counts())], headSha: () => SHA, returnAfterReview: false });
+    segment('approve').dispatchEvent(new MouseEvent('click', instant));
+    await settle();
+    await settle();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('leaves the author 💬 alone, since GitHub refuses their own approval and change request', () => {
