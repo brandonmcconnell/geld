@@ -589,6 +589,13 @@ export const SETTINGS_SCHEMA: readonly SettingsSection[] = [
       },
       {
         kind: 'toggle',
+        key: 'stayAfterReview',
+        label: 'Stay on Files changed after a review',
+        description: 'After you approve, request changes or comment from Files changed, stay on the tab. Off, the pull request’s conversation (or its Overview) opens once the review goes through, as GitHub does.',
+        popup: false,
+      },
+      {
+        kind: 'toggle',
         key: 'holdToMerge',
         label: 'Hold ⌘ to merge from the status pill',
         description: 'While ⌘ (Ctrl on Windows and Linux) is held, the pull request’s status pill becomes a Merge button whenever GitHub would merge it now. Off, the pill only opens its menu of statuses.',
